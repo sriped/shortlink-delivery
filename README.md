@@ -2,6 +2,12 @@
 
 A URL shortener and a workflow for turning a requirement into a tested, reviewable change.
 
+Start with the [engineering review](docs/review.md) for the architecture, evidence and limits. See the [HTTP contract](docs/short-link-api.md) for Postman examples.
+
+## Run the reviewer suite
+
+From the root of a full clone with tags, use `python -m delivery.verify` (Python 3.11+, JDK 21 and Git). The Maven wrapper downloads dependencies on the first run. No model key or Codex session is needed. The command checks the workflow tests, builds committed HEAD in a temporary checkout, runs the HTTP restart checks, then replays all four fixtures. It writes local run records and candidate refs. GitHub Actions runs the same command on pushes and pull requests.
+
 ## Verify the service
 
 From the repository root, use JDK 21 and Python 3.11 or later. The smoke test uses only the Python standard library.
@@ -89,7 +95,7 @@ Run `uv run python -m delivery.brownfield` from a full clone. The offline fixtur
 
 ## Resolve an ambiguous requirement
 
-When analysis returns `clarification`, inspect the open questions. For example, ?Old links should stop working? leaves the deadline and existing links unspecified. Run `uv run python -m delivery.runner clarify RUN_ID "Use optional UTC deadlines. Existing links never expire."` and then run `analyze RUN_ID` again. The recorded question and answer travel with the original requirement and base revision. Approval stays blocked until analysis has resolved all open questions.
+When analysis returns `clarification`, inspect the open questions. For example, "Old links should stop working" leaves the deadline and existing links unspecified. Run `uv run python -m delivery.runner clarify RUN_ID "Use optional UTC deadlines. Existing links never expire."` and then run `analyze RUN_ID` again. The recorded question and answer travel with the original requirement and base revision. Approval stays blocked until analysis has resolved all open questions.
 
 ## Change a requirement before release
 
@@ -118,7 +124,3 @@ An unavailable analysis process leaves the run in `analysis_blocked` with retry 
 ## Measure recovery
 
 `python -m delivery.recovery` deliberately submits a forbidden build file from the test worker, then retries with the historical test proposal. The [recorded drill](evidence/recovery.json) measures actual checks with simulated worker responses. Use `python -m delivery.runner metrics RUN_ID` for one run. Observed time spans the first and last recorded events, including any time waiting for a reviewer. Recovery time runs from the first failure to verified release review. Missing recovery or release decisions appear as `null`. These measurements describe one local exercise and do not estimate production reliability.
-
-## Run the reviewer suite
-
-From the root of a full clone with tags, use `python -m delivery.verify` (Python 3.11+, JDK 21 and Git). The Maven wrapper downloads dependencies on the first run. No model key or Codex session is needed. The command checks the workflow tests, builds committed HEAD in a temporary checkout, runs the HTTP restart checks, then replays all four fixtures. It writes local run records and candidate refs. GitHub Actions runs the same command on pushes and pull requests.
