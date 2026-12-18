@@ -54,10 +54,18 @@ def check_redirect(port, path, target):
         raise AssertionError(f"Expected redirect to {target}, got {location}")
 
 
+def check_count(port, path, expected):
+    _, data = request(port, "GET", path, 200)
+    if json.loads(data) != {"clicks": expected}:
+        raise AssertionError(f"Expected {expected} clicks, got {data!r}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "target")
-    build = parser.parse_args().build.resolve()
+    parser.add_argument("--analytics", action="store_true", help="Also verify persistent redirect counts")
+    args = parser.parse_args()
+    build = args.build.resolve()
     jars = list(build.glob("shortlink-delivery-*.jar"))
     if len(jars) != 1:
         raise SystemExit("Expected one packaged service. Run the Maven wrapper with clean verify.")
@@ -69,12 +77,21 @@ def main():
             receipt = json.loads(body)
             if not receipt["code"] or path != "/" + receipt["code"] or path != receipt["path"]:
                 raise AssertionError("The code, path and Location header disagree")
+            stats_path = "/links" + path + "/stats"
+            if args.analytics:
+                check_count(port, stats_path, 0)
+                request(port, "HEAD", path, 405)
             check_redirect(port, path, target)
+            if args.analytics:
+                check_count(port, stats_path, 1)
             request(port, "POST", "/links", 400, {"url": "/relative"})
             request(port, "GET", "/unknown-code", 404)
             print("PASS: create, redirect, invalid URL and unknown code")
         with running_service(jars[0], workspace) as port:
             check_redirect(port, path, target)
+            if args.analytics:
+                check_count(port, stats_path, 2)
+                print("PASS: redirect totals persisted across restart")
             print("PASS: original short path redirects to the exact destination after restart")
 
 

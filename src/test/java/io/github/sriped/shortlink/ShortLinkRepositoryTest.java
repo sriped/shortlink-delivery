@@ -78,13 +78,9 @@ class ShortLinkRepositoryTest {
             query.executeUpdate("UPDATE short_links SET clicks = 7 WHERE alias = 'old'");
         }
 
-        new ShortLinkRepository(file);
-        try (var session = DriverManager.getConnection(jdbc);
-             var query = session.createStatement();
-             var row = query.executeQuery("SELECT clicks FROM short_links WHERE alias = 'old'")) {
-            assertThat(row.next()).isTrue();
-            assertThat(row.getLong(1)).isEqualTo(7L);
-        }
+        var reopened = new ShortLinkRepository(file);
+        assertThat(reopened.redirectCount("old")).hasValue(7);
+        assertThat(reopened.redirectCount("new")).hasValue(0);
     }
 
     @Test
@@ -108,16 +104,8 @@ class ShortLinkRepositoryTest {
             }
         }
 
-        try (var session = DriverManager.getConnection("jdbc:sqlite:" + file);
-             var query = session.createStatement();
-             var rows = query.executeQuery("SELECT alias, clicks FROM short_links ORDER BY alias")) {
-            assertThat(rows.next()).isTrue();
-            assertThat(rows.getString("alias")).isEqualTo("active");
-            assertThat(rows.getLong("clicks")).isEqualTo(requests);
-            assertThat(rows.next()).isTrue();
-            assertThat(rows.getString("alias")).isEqualTo("idle");
-            assertThat(rows.getLong("clicks")).isZero();
-            assertThat(rows.next()).isFalse();
-        }
+        assertThat(records.redirectCount("active")).hasValue(requests);
+        assertThat(records.redirectCount("idle")).hasValue(0);
+        assertThat(records.redirectCount("missing")).isEmpty();
     }
 }

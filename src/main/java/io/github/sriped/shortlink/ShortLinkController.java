@@ -31,6 +31,7 @@ class ShortLinkController {
 
     record Submission(String url) {}
     record Receipt(String code, String path) {}
+    record Statistics(long clicks) {}
 
     private static boolean isWebAddress(String value) {
         if (value == null) {
@@ -60,6 +61,13 @@ class ShortLinkController {
                 .location(URI.create(target))
                 .cacheControl(CacheControl.noStore())
                 .build();
+    }
+
+    @GetMapping("/links/{code}/stats")
+    ResponseEntity<Statistics> statistics(@PathVariable String code) throws SQLException {
+        long total = records.redirectCount(code)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Statistics(total));
     }
 
     @PostMapping("/links")

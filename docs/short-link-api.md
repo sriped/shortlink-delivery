@@ -46,4 +46,4 @@ GET /unused42 HTTP/1.1
 HTTP/1.1 404 Not Found
 ```
 
-The [redirect analytics design](redirect-analytics.md) describes the planned statistics endpoint and which requests count.
+The [redirect analytics design](redirect-analytics.md) describes the statistics endpoint and which requests count.

@@ -78,3 +78,7 @@ In a clone with full Git history and tags, run `uv run python -m delivery.greenf
 3. The candidate must pass Maven verification and the HTTP restart smoke test before reaching release review. The command leaves the final decision to the reviewer.
 
 The [recorded run](evidence/greenfield.json) passed 23 Java tests and the restart check. It used simulated model responses and real Git operations, SQLite storage, and JVMs. Inspect the [historical source changes](https://github.com/sriped/shortlink-delivery/compare/ebe5436...core-v1) or use `git show refs/delivery/candidates/RUN_ID` with your own run ID. Each replay gets a new local candidate SHA, timestamps, and review tokens.
+
+## Check redirect totals
+
+After creating a link, use `GET /links/{code}/stats` to read its [click total](docs/redirect-analytics.md). Run `uv run python scripts/smoke.py --analytics` after packaging to check that HEAD leaves the count alone and that GET totals survive a service restart. The default smoke test also supports older releases that predate analytics.

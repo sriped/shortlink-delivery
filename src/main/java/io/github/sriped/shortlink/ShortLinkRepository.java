@@ -6,6 +6,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
@@ -79,6 +80,16 @@ class ShortLinkRepository {
             command.setString(1, alias);
             try (var result = command.executeQuery()) {
                 return result.next() ? Optional.of(result.getString(1)) : Optional.empty();
+            }
+        }
+    }
+
+    OptionalLong redirectCount(String alias) throws SQLException {
+        String sql = "SELECT clicks FROM short_links WHERE alias = ?";
+        try (var session = database.getConnection(); var command = session.prepareStatement(sql)) {
+            command.setString(1, alias);
+            try (var row = command.executeQuery()) {
+                return row.next() ? OptionalLong.of(row.getLong(1)) : OptionalLong.empty();
             }
         }
     }

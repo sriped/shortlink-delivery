@@ -14,7 +14,7 @@ A link owner wants to see how often the service has granted a redirect for a cod
 
 Each successful GET counts, including a repeated visit or an automated client. Keep totals per code, even when two codes have the same destination. Store only the aggregate count. The service remains local and the stats endpoint has the same access model as redirects.
 
-## Planned API
+## Statistics API
 
 ```http
 GET /links/Ab3xK9q2/stats HTTP/1.1
@@ -31,7 +31,7 @@ Cache-Control: no-store
 ## Impact and sequence
 
 1. **Upgrade the database.** The version-one table stores an alias and a URL. Append a migration for a nonnegative integer counter with a zero default. Verify upgrades against an existing version-one database, including a second reopen. Keep the first SQL script intact.
-2. **Count while resolving.** The redirect handler currently calls a read-only lookup. Add a separate repository operation that increments and returns the destination in a single SQLite statement. This avoids lost updates from concurrent read-modify-write operations. Explicitly handle HEAD because Spring can route it through the GET handler. Preserve existing unknown-code behavior.
+2. **Count while resolving.** The redirect handler uses a dedicated repository operation that increments and returns the destination in a single SQLite statement. This avoids lost updates from concurrent read-modify-write operations. Explicitly handle HEAD because Spring can route it through the GET handler. Preserve existing unknown-code behavior.
 3. **Expose totals.** Use a separate read-only query for statistics. Return a 64-bit count and prevent caching stale totals. Verify the full create, redirect, stats and restart sequence over HTTP.
 
 ## Failure cases and trade-offs

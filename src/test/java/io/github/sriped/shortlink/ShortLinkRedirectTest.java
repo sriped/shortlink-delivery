@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -57,5 +58,21 @@ class ShortLinkRedirectTest {
             assertThat(response.statusCode()).isEqualTo(405);
             assertThat(response.headers().firstValue("Allow")).contains("GET");
         }
+    }
+
+    @Test
+    void onlySuccessfulGetRedirectsChangeStatistics() throws Exception {
+        URI path = http.postForLocation("/links", Map.of("url", "https://example.org"));
+        String statsPath = "/links" + path.getRawPath() + "/stats";
+        var initial = http.getForEntity(statsPath, String.class);
+        assertThat(initial.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(initial.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(initial.getBody()).isEqualTo("{\"clicks\":0}");
+        http.headForHeaders(path.getRawPath());
+        assertThat(get(path.getRawPath()).statusCode()).isEqualTo(302);
+        assertThat(http.getForObject(statsPath, String.class)).isEqualTo("{\"clicks\":1}");
+        assertThat(http.getForObject(statsPath, String.class)).isEqualTo("{\"clicks\":1}");
+        assertThat(http.getForEntity("/links/unknown-code/stats", String.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 }
