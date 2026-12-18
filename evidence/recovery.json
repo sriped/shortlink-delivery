@@ -1,0 +1,134 @@
+{
+  "mode": "historical fixture with simulated Codex responses",
+  "source_revision": "18b212fe18b071446e25119706e4a2122f3c4a1b",
+  "source_matches_fixture": true,
+  "run": {
+    "run_id": "5e9db0fc37194c688143e44dc3ac9cd9",
+    "requirement": "Create persistent short links and redirect visitors to the original URL.",
+    "base_commit": "ebe54363bca83f95f76a6d32a1440d51f4c50130",
+    "phase": "release_review",
+    "created_at": "2026-12-18T21:04:39.789869+00:00",
+    "repairs": [
+      {
+        "attempt": 1,
+        "phase": "execution_failed",
+        "workers": {
+          "implementation": {
+            "paths": [
+              "src/main/java/io/github/sriped/shortlink/AliasGenerator.java",
+              "src/main/java/io/github/sriped/shortlink/ShortLinkController.java"
+            ]
+          },
+          "tests": {
+            "error": "ValueError"
+          }
+        }
+      }
+    ],
+    "analysis": {
+      "intent": "Expose the existing SQLite link repository over HTTP.",
+      "acceptance_criteria": [
+        "POST /links returns a matching path and Location header, or 400 for invalid destinations.",
+        "Retry collisions up to five times without overwriting a link.",
+        "GET returns 302 with the exact saved destination after restart, or 404 for unknown codes."
+      ],
+      "impacted_files": [
+        "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java"
+      ],
+      "open_questions": []
+    },
+    "review": {
+      "run_id": "5e9db0fc37194c688143e44dc3ac9cd9",
+      "design_token": "cb26d1a550c925001cac5220ec611e61152412924f09549b86b865f743ae0484",
+      "reviewer": "fixture-reviewer",
+      "decision": "approve",
+      "reviewed_at": "2026-12-18T21:04:40.955919+00:00"
+    },
+    "candidate": {
+      "sha": "562d7a214898fa1044f8c731c5c6b0a9112819d7",
+      "paths": [
+        "src/main/java/io/github/sriped/shortlink/AliasGenerator.java",
+        "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+        "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkCreationTest.java",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkRedirectTest.java"
+      ],
+      "summary": "5 files changed, 264 insertions(+)"
+    },
+    "verification": {
+      "sha": "562d7a214898fa1044f8c731c5c6b0a9112819d7",
+      "build": "passed",
+      "smoke": "passed",
+      "tests_run": 23,
+      "checked_at": "2026-12-18T21:05:34.473721+00:00"
+    },
+    "release_token": "1e8c5c70cf39935ca4ce990513c9d203dd2615f83fa46b1bd5e4d0beac8ba6ca",
+    "workers": {
+      "implementation": {
+        "paths": [
+          "src/main/java/io/github/sriped/shortlink/AliasGenerator.java",
+          "src/main/java/io/github/sriped/shortlink/ShortLinkController.java"
+        ]
+      },
+      "tests": {
+        "paths": [
+          "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+          "src/test/java/io/github/sriped/shortlink/ShortLinkCreationTest.java",
+          "src/test/java/io/github/sriped/shortlink/ShortLinkRedirectTest.java"
+        ]
+      }
+    }
+  },
+  "injected_failure": "Test worker proposed pom.xml outside its allowed scope",
+  "metrics": {
+    "run_id": "5e9db0fc37194c688143e44dc3ac9cd9",
+    "phase": "release_review",
+    "events": 9,
+    "observed_seconds": 54.681,
+    "worker_batches": 2,
+    "repairs": 1,
+    "failures": 1,
+    "rollbacks": 0,
+    "seconds_from_first_failure_to_verified": 52.512,
+    "release_decision": null
+  },
+  "transitions": [
+    {
+      "phase": "intake",
+      "at": "2026-12-18T21:04:39.797800+00:00"
+    },
+    {
+      "phase": "design_review",
+      "at": "2026-12-18T21:04:40.944365+00:00"
+    },
+    {
+      "phase": "approved",
+      "at": "2026-12-18T21:04:40.958651+00:00"
+    },
+    {
+      "phase": "executing",
+      "at": "2026-12-18T21:04:40.980921+00:00"
+    },
+    {
+      "phase": "execution_failed",
+      "at": "2026-12-18T21:04:41.966788+00:00"
+    },
+    {
+      "phase": "executing",
+      "at": "2026-12-18T21:04:41.983636+00:00"
+    },
+    {
+      "phase": "ready_for_integration",
+      "at": "2026-12-18T21:04:42.973510+00:00"
+    },
+    {
+      "phase": "candidate_ready",
+      "at": "2026-12-18T21:04:44.457376+00:00"
+    },
+    {
+      "phase": "release_review",
+      "at": "2026-12-18T21:05:34.479130+00:00"
+    }
+  ],
+  "final_digest": "70857ea7030a9b38ce724a73e405a98de2d275ed9ea0470e026e5a0a4611b88e"
+}

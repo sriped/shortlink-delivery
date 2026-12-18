@@ -42,3 +42,27 @@ def history(db, run):
     if events[-1]["state"] != run:
         raise ValueError("Saved state differs from the last event")
     return events
+
+
+def metrics(events):
+    """Measure observed transitions only. Open runs have no final outcome."""
+    phases = [event["state"]["phase"] for event in events]
+    times = [datetime.fromisoformat(event["at"]) for event in events]
+    failures = {"execution_failed", "verification_failed", "analysis_blocked"}
+    first_failure = next((i for i, phase in enumerate(phases) if phase in failures), None)
+    verified = phases.index("release_review") if "release_review" in phases else None
+    recovery = None
+    if first_failure is not None and verified is not None and verified > first_failure:
+        recovery = round((times[verified] - times[first_failure]).total_seconds(), 3)
+    return {
+        "run_id": events[-1]["state"]["run_id"],
+        "phase": phases[-1],
+        "events": len(events),
+        "observed_seconds": round((times[-1] - times[0]).total_seconds(), 3),
+        "worker_batches": phases.count("executing"),
+        "repairs": len(events[-1]["state"].get("repairs", [])),
+        "failures": sum(phase in failures for phase in phases),
+        "rollbacks": phases.count("rolled_back"),
+        "seconds_from_first_failure_to_verified": recovery,
+        "release_decision": events[-1]["state"].get("release_review", {}).get("decision"),
+    }

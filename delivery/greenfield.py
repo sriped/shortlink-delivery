@@ -33,7 +33,7 @@ def replay(base, target, requirement, design):
     print(json.dumps(report, indent=2))
 
 
-def complete(database, run_id, target, design, transform=None):
+def complete(database, run_id, target, design, transform=None, *, inject_failure=False):
     base = runner.status(database, run_id)["base_commit"]
     fixture = runner.git("rev-parse", target + "^{commit}")
     paths = runner.git("diff", "--name-only", base, fixture, "--", "src").splitlines()
@@ -54,8 +54,20 @@ def complete(database, run_id, target, design, transform=None):
         runner.analyze_run(database, run_id)
     design = runner.status(database, run_id)
     runner.review_design(database, run_id, design["design_token"], "fixture-reviewer", "approve")
+    if inject_failure:
+        def invalid_response(checkout, scratch, schema, prompt):
+            if "role is tests" in prompt:
+                return {"files": [{"path": "pom.xml", "content": "outside test scope"}]}
+            return historical_response(checkout, scratch, schema, prompt)
+
+        with patch("delivery.execution.request_json", side_effect=invalid_response):
+            if runner.execute_run(database, run_id):
+                raise RuntimeError("Invalid test proposal accepted")
+        failure = runner.status(database, run_id)["workers"]
+        if failure["tests"].get("error") != "ValueError" or "paths" not in failure["implementation"]:
+            raise RuntimeError("Unexpected failure during policy drill")
     with patch("delivery.execution.request_json", side_effect=historical_response):
-        if not runner.execute_run(database, run_id):
+        if not runner.execute_run(database, run_id, repairing=inject_failure):
             raise RuntimeError("Worker failed. Check the run status.")
     runner.integrate(database, run_id)
     candidate = runner.status(database, run_id)["candidate"]

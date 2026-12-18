@@ -418,6 +418,7 @@ def main():
     commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
     commands.add_parser("integrate", help="Combine worker proposals in a local Git candidate").add_argument("run_id")
     commands.add_parser("verify", help="Build and smoke-test the candidate").add_argument("run_id")
+    commands.add_parser("metrics", help="Summarize a verified history").add_argument("run_id")
     commands.add_parser("replay", help="Verify and print the transition history").add_argument("run_id")
     commands.add_parser("status", help="Read a saved run").add_argument("run_id")
     for action in ("approve", "reject"):
@@ -435,8 +436,9 @@ def main():
             run_id = start(database, requirement)
         else:
             run_id = args.run_id
-            if args.command == "replay":
-                print(json.dumps(replay(database, run_id), indent=2))
+            if args.command in ("metrics", "replay"):
+                events = replay(database, run_id)
+                print(json.dumps(audit.metrics(events) if args.command == "metrics" else events, indent=2))
                 return
             if args.command == "revise":
                 run_id = revise(database, run_id, args.requirement)

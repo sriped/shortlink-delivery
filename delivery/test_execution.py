@@ -7,7 +7,7 @@ from threading import Barrier
 import unittest
 from unittest.mock import patch
 
-from delivery import execution, runner
+from delivery import audit, execution, runner
 
 
 class ExecutionTest(unittest.TestCase):
@@ -102,6 +102,14 @@ class ExecutionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "budget"):
                 runner.execute_run(self.db, self.run_id, repairing=True)
             self.assertEqual(worker.call_count, 2)
+        runner.rollback(self.db, self.run_id)
+        summary = audit.metrics(runner.replay(self.db, self.run_id))
+        self.assertEqual(summary["worker_batches"], 3)
+        self.assertEqual(summary["failures"], 3)
+        self.assertEqual(summary["repairs"], 2)
+        self.assertEqual(summary["rollbacks"], 1)
+        self.assertIsNone(summary["seconds_from_first_failure_to_verified"])
+        self.assertIsNone(summary["release_decision"])
 
     def test_rollback_preserves_evidence_and_user_files(self):
         self.prepare_proposals()
