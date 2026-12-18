@@ -35,3 +35,14 @@ With the Codex CLI installed and authenticated, run `python -m delivery.runner a
 Use `status RUN_ID` to inspect the saved intent, acceptance criteria, affected files, and open questions. Open questions set the phase to `clarification`. Otherwise the phase becomes `design_review`. Repeating analysis returns the saved proposal. A failed analysis leaves the run in intake for retry.
 
 Run the offline tests with `python -m unittest discover -s delivery`. The analysis tests use simulated model responses and isolated Git repositories.
+
+## Review a proposed design
+
+Run `python -m delivery.runner status RUN_ID` and read the proposal. A run in `design_review` includes a `design_token` tied to its ID, requirement, base commit, and analysis. After reviewing those details, use the token you inspected and choose one decision.
+
+```powershell
+python -m delivery.runner approve RUN_ID DESIGN_TOKEN --reviewer "Your name"
+python -m delivery.runner reject RUN_ID DESIGN_TOKEN --reviewer "Your name"
+```
+
+A changed proposal invalidates the old token. Intake and clarification runs cannot be approved. The first decision is final for this run. Use `status` to see the decision, reviewer, token, and UTC timestamp. The reviewer name is self-reported. Approval records readiness for implementation. It does not start a coding agent.

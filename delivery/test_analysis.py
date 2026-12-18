@@ -1,4 +1,8 @@
 from contextlib import chdir
+import json
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,3 +62,45 @@ class AnalysisTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.analyze_run(self.database, self.run_id)
             self.assertEqual(runner.status(self.database, self.run_id)["phase"], "intake")
+
+    def test_review_persists_across_processes_and_cannot_be_overwritten(self):
+        with patch("delivery.analysis.ask_codex", return_value=self.proposal):
+            runner.analyze_run(self.database, self.run_id)
+        token = runner.status(self.database, self.run_id)["design_token"]
+        directory = Path.cwd() / ".runs"
+        directory.mkdir()
+        self.database = self.database.rename(directory / "workflow.db")
+        command = [sys.executable, runner.__file__]
+        subprocess.run([*command, "approve", self.run_id, token, "--reviewer", "Alex"], check=True,
+                       stdout=subprocess.PIPE)
+        saved = json.loads(subprocess.check_output([*command, "status", self.run_id]))
+        self.assertEqual(saved["phase"], "approved")
+        self.assertEqual(saved["review"]["reviewer"], "Alex")
+        self.assertEqual(saved["review"]["design_token"], token)
+        with self.assertRaises(ValueError):
+            runner.review_design(self.database, self.run_id, token, "Sam", "reject")
+
+    def test_rejects_stale_token_and_allows_rejection_of_current_design(self):
+        with patch("delivery.analysis.ask_codex", return_value=self.proposal):
+            runner.analyze_run(self.database, self.run_id)
+        previous = runner.status(self.database, self.run_id)["design_token"]
+        revised = self.proposal | {"intent": "Count only successful redirects"}
+        with sqlite3.connect(self.database) as db:
+            db.execute("UPDATE analyses SET proposal = ?", (json.dumps(revised),))
+        db.close()
+        with self.assertRaisesRegex(ValueError, "token mismatch"):
+            runner.review_design(self.database, self.run_id, previous, "Alex", "approve")
+        current = runner.status(self.database, self.run_id)["design_token"]
+        runner.review_design(self.database, self.run_id, current, "Alex", "reject")
+        self.assertEqual(runner.status(self.database, self.run_id)["phase"], "rejected")
+        with self.assertRaises(ValueError):
+            runner.review_design(self.database, self.run_id, current, "Alex", "approve")
+
+    def test_blocks_review_before_analysis_or_with_unresolved_questions(self):
+        with self.assertRaises(ValueError):
+            runner.review_design(self.database, self.run_id, "invalid", "Alex", "approve")
+        self.proposal["open_questions"] = ["Which requests should count?"]
+        with patch("delivery.analysis.ask_codex", return_value=self.proposal):
+            runner.analyze_run(self.database, self.run_id)
+        with self.assertRaises(ValueError):
+            runner.review_design(self.database, self.run_id, "invalid", "Alex", "approve")

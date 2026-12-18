@@ -1,5 +1,6 @@
 """Record and inspect engineering requirements for the current Git checkout."""
 import argparse
+import hashlib
 from contextlib import closing
 from datetime import datetime, timezone
 import json
@@ -35,19 +36,71 @@ def start(database, requirement):
     return run_id
 
 
+def design_token(run):
+    fields = ("run_id", "base_commit", "requirement", "analysis")
+    payload = json.dumps({key: run[key] for key in fields}, sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def read_run(db, run_id):
+    db.row_factory = sqlite3.Row
+    record = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    if record is None:
+        raise LookupError(f"Unknown run ID: {run_id}")
+    saved = dict(record)
+    if saved["phase"] == "intake":
+        return saved
+
+    row = db.execute("SELECT proposal FROM analyses WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        raise RuntimeError("Missing analysis for this run")
+    saved["analysis"] = json.loads(row["proposal"])
+    if saved["phase"] == "design_review":
+        saved["design_token"] = design_token(saved)
+    elif saved["phase"] in ("approved", "rejected"):
+        review = db.execute("SELECT * FROM design_reviews WHERE run_id = ?", (run_id,)).fetchone()
+        if review is None or review["design_token"] != design_token(saved):
+            raise RuntimeError("Review does not match the saved design")
+        saved["review"] = dict(review)
+    return saved
+
+
 def status(database, run_id):
-    if database.is_file():
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            db.row_factory = sqlite3.Row
-            record = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
-            if record is not None:
-                saved = dict(record)
-                if saved["phase"] != "intake":
-                    row = db.execute("SELECT proposal FROM analyses WHERE run_id = ?", (run_id,)).fetchone()
-                    if row:
-                        saved["analysis"] = json.loads(row[0])
-                return saved
-    raise LookupError(f"Unknown run ID: {run_id}")
+    if not database.is_file():
+        raise LookupError(f"Unknown run ID: {run_id}")
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
+        return read_run(db, run_id)
+
+
+def review_design(database, run_id, token, reviewer, decision):
+    if decision not in ("approve", "reject") or not reviewer.strip():
+        raise ValueError("A valid decision and reviewer name are required")
+    if not database.is_file():
+        raise LookupError(f"Unknown run ID: {run_id}")
+    with closing(sqlite3.connect(database)) as db, db:
+        # Serialize competing reviews before checking the current revision.
+        db.execute("BEGIN IMMEDIATE")
+        run = read_run(db, run_id)
+        if run["phase"] != "design_review" or run["analysis"]["open_questions"]:
+            raise ValueError("Run is not awaiting design review")
+        if token != run["design_token"]:
+            raise ValueError("Design token mismatch. Inspect the current proposal with status.")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS design_reviews (
+                run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
+                design_token TEXT NOT NULL,
+                reviewer TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                reviewed_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            INSERT INTO design_reviews (run_id, design_token, reviewer, decision, reviewed_at)
+            VALUES (?, ?, ?, ?, ?)
+        """, (run_id, token, reviewer.strip(), decision, datetime.now(timezone.utc).isoformat()))
+        phase = "approved" if decision == "approve" else "rejected"
+        db.execute("UPDATE runs SET phase = ? WHERE run_id = ?", (phase, run_id))
 
 
 def analyze_run(database, run_id):
@@ -72,6 +125,11 @@ def main():
     commands.add_parser("start", help="Record a requirement at HEAD").add_argument("requirement")
     commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
     commands.add_parser("status", help="Read a saved run").add_argument("run_id")
+    for action in ("approve", "reject"):
+        review = commands.add_parser(action, help=f"{action.capitalize()} the proposed design")
+        review.add_argument("run_id")
+        review.add_argument("design_token")
+        review.add_argument("--reviewer", required=True)
     args = parser.parse_args()
     try:
         database = Path(git("rev-parse", "--show-toplevel")) / ".runs" / "workflow.db"
@@ -84,6 +142,8 @@ def main():
             run_id = args.run_id
             if args.command == "analyze":
                 analyze_run(database, run_id)
+            elif args.command in ("approve", "reject"):
+                review_design(database, run_id, args.design_token, args.reviewer, args.command)
         print(json.dumps(status(database, run_id), indent=2))
     except subprocess.CalledProcessError:
         parser.error("Run inside a Git checkout with at least one commit")
