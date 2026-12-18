@@ -135,6 +135,19 @@ class ExecutionTest(unittest.TestCase):
             execution.validate_files("implementation", Path.cwd(), proposal)
         self.assertEqual(migration.read_text(), "SELECT 1;")
 
+    def test_replay_verifies_history_and_detects_an_edited_event(self):
+        self.prepare_proposals()
+        runner.integrate(self.db, self.run_id)
+        events = runner.replay(self.db, self.run_id)
+        self.assertEqual([event["state"]["phase"] for event in events],
+                         ["intake", "design_review", "approved", "executing",
+                          "ready_for_integration", "candidate_ready"])
+        self.assertEqual(events[-1]["state"], runner.status(self.db, self.run_id))
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE events SET payload = '{}' WHERE sequence = 2")
+        with self.assertRaisesRegex(ValueError, "chain"):
+            runner.replay(self.db, self.run_id)
+
     def test_scopes_and_paths(self):
         for role, name in [("tests", "src/main/java/Bad.java"), ("implementation", "src/test/java/Bad.java"),
                            ("tests", "src/test/java/../../Bad.java"), ("implementation", "pom.xml"),

@@ -110,3 +110,7 @@ Run `python -m delivery.runner rollback RUN_ID` to close a failed run or cancel 
 ## Model availability and file policy
 
 An unavailable analysis process leaves the run in `analysis_blocked` with retry instructions. Check Git, CLI installation, connectivity and `codex login status`, then repeat `analyze` with the same ID. Invalid structured output cannot open a review. Neither worker can overwrite an existing SQL migration, change build configuration or submit the other worker's Java files. Path checks restrict writes, but Java tests and builds execute code. Use an isolated machine without production credentials for untrusted changes.
+
+## Inspect a decision history
+
+`python -m delivery.runner replay RUN_ID` verifies the SHA-256 chain and compares the final snapshot with current status. Each transition records its UTC time, sequence and state in the same SQLite transaction. Replay reads the stored evidence without contacting a model or rerunning a build. Older databases only have history from their first audited transition. The chain detects accidental corruption. Anyone with database write access can recompute it, so keep a trusted copy of the final digest for independent comparison. Treat the local database as private.

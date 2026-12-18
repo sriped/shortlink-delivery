@@ -1,7 +1,7 @@
 """Record and inspect engineering requirements for the current Git checkout."""
 import argparse
 import hashlib
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -9,9 +9,30 @@ import sqlite3
 import subprocess
 import uuid
 
+if __package__:
+    from . import audit
+else:
+    import audit  # Direct script invocation from a different repository.
+
 
 def git(*arguments):
     return subprocess.check_output(["git", *arguments], text=True).strip()
+
+
+@contextmanager
+def transition(database, run_id):
+    """Commit evidence and the state transition together."""
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        yield db
+        if db.total_changes:
+            audit.append(db, read_run(db, run_id))
+
+
+def replay(database, run_id):
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
+        return audit.history(db, read_run(db, run_id))
 
 
 def start(database, requirement):
@@ -19,7 +40,7 @@ def start(database, requirement):
     run_id = uuid.uuid4().hex
     created_at = datetime.now(timezone.utc).isoformat()
     database.parent.mkdir(exist_ok=True)
-    with closing(sqlite3.connect(database)) as db, db:
+    with transition(database, run_id) as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY,
@@ -129,9 +150,8 @@ def review_design(database, run_id, token, reviewer, decision):
         raise ValueError("A valid decision and reviewer name are required")
     if not database.is_file():
         raise LookupError(f"Unknown run ID: {run_id}")
-    with closing(sqlite3.connect(database)) as db, db:
+    with transition(database, run_id) as db:
         # Serialize competing reviews before checking the current revision.
-        db.execute("BEGIN IMMEDIATE")
         run = read_run(db, run_id)
         if run["phase"] == "release_review":
             review_release(db, run, token, reviewer, decision)
@@ -165,8 +185,7 @@ def revise(database, run_id, requirement):
         raise ValueError("A revised requirement is required")
     if not database.is_file():
         raise LookupError(f"Unknown run ID: {run_id}")
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    with transition(database, run_id) as db:
         prior = read_run(db, run_id)
         if prior["phase"] in ("rolled_back", "executing", "accepted", "release_rejected", "rejected", "superseded"):
             raise ValueError("This run cannot be revised")
@@ -183,6 +202,7 @@ def revise(database, run_id, requirement):
                    (next_id, requirement.strip(), prior["base_commit"], datetime.now(timezone.utc).isoformat()))
         db.execute("INSERT INTO revisions VALUES (?, ?, ?)", (run_id, next_id, json.dumps(prior)))
         db.execute("UPDATE runs SET phase = 'superseded' WHERE run_id = ?", (run_id,))
+        audit.append(db, read_run(db, next_id))
         return next_id
 
 
@@ -191,8 +211,7 @@ def clarify(database, run_id, answer):
         raise ValueError("Provide a nonblank answer")
     if not database.is_file():
         raise LookupError(f"Unknown run ID: {run_id}")
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    with transition(database, run_id) as db:
         run = read_run(db, run_id)
         if run["phase"] != "clarification":
             raise ValueError("Run has no outstanding clarification")
@@ -213,12 +232,12 @@ def analyze_run(database, run_id):
     try:
         proposal = analyze(run)
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-        with closing(sqlite3.connect(database)) as db, db:
+        with transition(database, run_id) as db:
             db.execute("UPDATE runs SET phase = 'analysis_blocked' WHERE run_id = ? AND phase = ? AND requirement = ?",
                        (run_id, run["phase"], run["requirement"]))
         raise RuntimeError("Analysis unavailable. Check Git, Codex login and connectivity, then retry analyze.") from error
     phase = "clarification" if proposal["open_questions"] else "design_review"
-    with closing(sqlite3.connect(database)) as db, db:
+    with transition(database, run_id) as db:
         db.execute("CREATE TABLE IF NOT EXISTS analyses (run_id TEXT PRIMARY KEY, proposal TEXT NOT NULL)")
         updated = db.execute("UPDATE runs SET phase = ? WHERE run_id = ? AND phase = ? AND requirement = ?",
                              (phase, run_id, run["phase"], run["requirement"]))
@@ -231,8 +250,7 @@ MAX_REPAIRS = 2
 
 def rollback(database, run_id):
     """Retire failed work without switching the user's checkout."""
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    with transition(database, run_id) as db:
         run = read_run(db, run_id)
         if run["phase"] not in ("execution_failed", "verification_failed", "executing"):
             raise ValueError("Rollback requires failed or interrupted work")
@@ -273,8 +291,7 @@ def execute_run(database, run_id, repairing=False):
 
     if not database.is_file():
         raise LookupError(f"Unknown run ID: {run_id}")
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    with transition(database, run_id) as db:
         run = read_run(db, run_id)
         if repairing:
             archive_failure(db, run)
@@ -295,8 +312,7 @@ def execute_run(database, run_id, repairing=False):
 
     # Release the database lock while Codex works. Only the claimant can publish results.
     results, ready = collect(run)
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    with transition(database, run_id) as db:
         current = read_run(db, run_id)
         if current["phase"] != "executing" or current["review"] != run["review"]:
             raise RuntimeError("Run changed during execution")
@@ -313,8 +329,7 @@ def integrate(database, run_id):
 
     if not database.is_file():
         raise LookupError(f"Unknown run ID: {run_id}")
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    with transition(database, run_id) as db:
         run = read_run(db, run_id)
         if run["phase"] == "candidate_ready":
             return
@@ -348,8 +363,7 @@ def verify_candidate(database, run_id):
         raise ValueError("Candidate reference changed")
     checks = run_checks(sha)
     passed = checks["build"] == checks["smoke"] == "passed"
-    with closing(sqlite3.connect(database)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
+    with transition(database, run_id) as db:
         if read_run(db, run_id) != run:
             raise ValueError("Candidate or workflow changed during verification")
         db.execute("""
@@ -404,6 +418,7 @@ def main():
     commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
     commands.add_parser("integrate", help="Combine worker proposals in a local Git candidate").add_argument("run_id")
     commands.add_parser("verify", help="Build and smoke-test the candidate").add_argument("run_id")
+    commands.add_parser("replay", help="Verify and print the transition history").add_argument("run_id")
     commands.add_parser("status", help="Read a saved run").add_argument("run_id")
     for action in ("approve", "reject"):
         review = commands.add_parser(action, help=f"{action.capitalize()} the current design or release")
@@ -420,6 +435,9 @@ def main():
             run_id = start(database, requirement)
         else:
             run_id = args.run_id
+            if args.command == "replay":
+                print(json.dumps(replay(database, run_id), indent=2))
+                return
             if args.command == "revise":
                 run_id = revise(database, run_id, args.requirement)
             elif args.command == "clarify":
