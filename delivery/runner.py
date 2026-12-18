@@ -57,11 +57,18 @@ def read_run(db, run_id):
     saved["analysis"] = json.loads(row["proposal"])
     if saved["phase"] == "design_review":
         saved["design_token"] = design_token(saved)
-    elif saved["phase"] in ("approved", "rejected"):
+    elif saved["phase"] != "clarification":
         review = db.execute("SELECT * FROM design_reviews WHERE run_id = ?", (run_id,)).fetchone()
         if review is None or review["design_token"] != design_token(saved):
             raise RuntimeError("Review does not match the saved design")
         saved["review"] = dict(review)
+        if saved["phase"] in ("ready_for_integration", "execution_failed"):
+            saved["workers"] = {}
+            for worker in db.execute("SELECT * FROM worker_results WHERE run_id = ?", (run_id,)):
+                result = json.loads(worker["result"])
+                saved["workers"][worker["role"]] = (
+                    {"paths": sorted(result["files"])} if "files" in result else result
+                )
     return saved
 
 
@@ -119,11 +126,48 @@ def analyze_run(database, run_id):
             db.execute("INSERT INTO analyses VALUES (?, ?)", (run_id, json.dumps(proposal)))
 
 
+def execute_run(database, run_id):
+    from delivery.execution import collect
+
+    if not database.is_file():
+        raise LookupError(f"Unknown run ID: {run_id}")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        run = read_run(db, run_id)
+        if run["phase"] != "approved" or run["review"]["decision"] != "approve":
+            raise ValueError("Execution requires an approved design")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS worker_results (
+                run_id TEXT NOT NULL REFERENCES runs(run_id),
+                role TEXT NOT NULL,
+                design_token TEXT NOT NULL,
+                result TEXT NOT NULL,
+                PRIMARY KEY (run_id, role)
+            )
+        """)
+        db.execute("UPDATE runs SET phase = 'executing' WHERE run_id = ?", (run_id,))
+
+    # Release the database lock while Codex works. Only the claimant can publish results.
+    results, ready = collect(run)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        current = read_run(db, run_id)
+        if current["phase"] != "executing" or current["review"] != run["review"]:
+            raise RuntimeError("Run changed during execution")
+        for role, result in results.items():
+            db.execute("INSERT INTO worker_results VALUES (?, ?, ?, ?)",
+                       (run_id, role, run["review"]["design_token"], json.dumps(result)))
+        phase = "ready_for_integration" if ready else "execution_failed"
+        db.execute("UPDATE runs SET phase = ? WHERE run_id = ?", (phase, run_id))
+    return ready
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("start", help="Record a requirement at HEAD").add_argument("requirement")
     commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
+    commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
     commands.add_parser("status", help="Read a saved run").add_argument("run_id")
     for action in ("approve", "reject"):
         review = commands.add_parser(action, help=f"{action.capitalize()} the proposed design")
@@ -142,6 +186,9 @@ def main():
             run_id = args.run_id
             if args.command == "analyze":
                 analyze_run(database, run_id)
+            elif args.command == "execute":
+                if not execute_run(database, run_id):
+                    parser.error("Worker failed. Inspect status for the run.")
             elif args.command in ("approve", "reject"):
                 review_design(database, run_id, args.design_token, args.reviewer, args.command)
         print(json.dumps(status(database, run_id), indent=2))

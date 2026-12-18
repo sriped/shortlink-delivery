@@ -46,3 +46,11 @@ python -m delivery.runner reject RUN_ID DESIGN_TOKEN --reviewer "Your name"
 ```
 
 A changed proposal invalidates the old token. Intake and clarification runs cannot be approved. The first decision is final for this run. Use `status` to see the decision, reviewer, token, and UTC timestamp. The reviewer name is self-reported. Approval records readiness for implementation. It does not start a coding agent.
+
+## Generate implementation and test proposals
+
+After design approval, run `uv run python -m delivery.runner execute RUN_ID`. This starts two read-only Codex CLI sessions and sends the approved requirement, design, and relevant source context to the configured service. Each session reads a separate temporary Git worktree at the saved base commit.
+
+The implementation worker proposes production Java and new SQL migrations. The test worker proposes Java tests. The runner checks their paths, waits for both workers, and stores the proposed file contents in SQLite with the design token. Use `uv run python -m delivery.runner status RUN_ID` to see the review decision and each worker's paths or failure type.
+
+Successful runs stop at `ready_for_integration`. A failed worker blocks integration and sets `execution_failed`. A second execution of the same run is refused. The proposals still require integration, compilation, and test execution. If the process is forcibly terminated during execution, the run can remain in `executing`. Start a fresh run and review its proposal before retrying.
