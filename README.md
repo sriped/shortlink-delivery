@@ -82,3 +82,7 @@ The [recorded run](evidence/greenfield.json) passed 23 Java tests and the restar
 ## Check redirect totals
 
 After creating a link, use `GET /links/{code}/stats` to read its [click total](docs/redirect-analytics.md). Run `uv run python scripts/smoke.py --analytics` after packaging to check that HEAD leaves the count alone and that GET totals survive a service restart. The default smoke test also supports older releases that predate analytics.
+
+## Replay the brownfield analytics change
+
+Run `uv run python -m delivery.brownfield` from a full clone. The offline fixture starts with `core-v1` and supplies the source and test changes from the [analytics implementation](https://github.com/sriped/shortlink-delivery/compare/core-v1...86785a0). The runner reconstructs and builds a candidate, verifies the version-one migration and concurrent counting tests, and checks totals across two service processes. The [recorded run](evidence/brownfield.json) identifies the simulated inputs, automated design approval, changed paths, and verification result.

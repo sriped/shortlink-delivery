@@ -24,11 +24,11 @@ DESIGN = {
 }
 
 
-def main():
+def replay(base, target, requirement, design):
     root = Path(runner.git("rev-parse", "--show-toplevel"))
     database = root / ".runs/workflow.db"
-    fixture = runner.git("rev-parse", "core-v1^{commit}")
-    paths = runner.git("diff", "--name-only", BASE, fixture, "--", "src").splitlines()
+    fixture = runner.git("rev-parse", target + "^{commit}")
+    paths = runner.git("diff", "--name-only", base, fixture, "--", "src").splitlines()
 
     def historical_response(checkout, scratch, schema, prompt):
         prefix = "src/test/" if "role is tests" in prompt else "src/main/"
@@ -39,10 +39,10 @@ def main():
                 files.append({"path": path, "content": content})
         return {"files": files}
 
-    with base_checkout(BASE) as (initial, _), chdir(initial):
-        run_id = runner.start(database, REQUIREMENT)
+    with base_checkout(base) as (initial, _), chdir(initial):
+        run_id = runner.start(database, requirement)
     print(f"Offline fixture run {run_id}", file=sys.stderr)
-    with patch("delivery.analysis.ask_codex", return_value=DESIGN):
+    with patch("delivery.analysis.ask_codex", return_value=design):
         runner.analyze_run(database, run_id)
     design = runner.status(database, run_id)
     runner.review_design(database, run_id, design["design_token"], "fixture-reviewer", "approve")
@@ -52,7 +52,7 @@ def main():
     runner.integrate(database, run_id)
     candidate = runner.status(database, run_id)["candidate"]
     if runner.git("diff", "--name-only", fixture, candidate["sha"], "--", "src"):
-        raise RuntimeError("Integrated sources differ from core-v1")
+        raise RuntimeError("Integrated sources differ from the historical source")
     if not runner.verify_candidate(database, run_id):
         raise RuntimeError("Candidate failed verification")
     result = runner.status(database, run_id)
@@ -65,4 +65,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    replay(BASE, "core-v1", REQUIREMENT, DESIGN)

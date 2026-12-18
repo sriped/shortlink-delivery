@@ -26,7 +26,11 @@ def run_checks(sha):
             checks.update(build="passed", tests_run=executed)
             stage = "smoke"
             smoke = Path(__file__).resolve().parents[1] / "scripts/smoke.py"
-            subprocess.run([sys.executable, str(smoke), "--build", str(checkout / "target")], cwd=checkout,
+            command = [sys.executable, str(smoke), "--build", str(checkout / "target")]
+            if (checkout / "src/main/resources/db/002-redirect-count.sql").is_file():
+                command.append("--analytics")
+                checks["analytics"] = True
+            subprocess.run(command, cwd=checkout,
                            stdout=sys.stderr, check=True, timeout=240)
             checks["smoke"] = "passed"
     except (OSError, subprocess.SubprocessError, ValueError, ElementTree.ParseError) as error:

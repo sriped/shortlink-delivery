@@ -1,0 +1,70 @@
+{
+  "mode": "historical fixture with simulated Codex responses",
+  "source_revision": "86785a0064994fe7ae2f984c03770a3a06ce321f",
+  "source_matches_fixture": true,
+  "run": {
+    "run_id": "56e7153827f04b4e844f47177ae49536",
+    "requirement": "Count successful redirects per link and expose click totals.",
+    "base_commit": "18b212fe18b071446e25119706e4a2122f3c4a1b",
+    "phase": "release_review",
+    "created_at": "2026-12-18T19:42:33.585963+00:00",
+    "analysis": {
+      "intent": "Update the SQLite redirect path atomically and expose a separate read-only stats query.",
+      "acceptance_criteria": [
+        "Migrate version-one links with zero counts and preserve their destinations.",
+        "Count 32 concurrent redirects exactly once each and isolate totals by alias.",
+        "HEAD, unknown aliases and statistics reads must never increment the counter.",
+        "GET /links/{code}/stats reports the total after a process restart."
+      ],
+      "impacted_files": [
+        "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+        "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkRepositoryTest.java",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkRedirectTest.java"
+      ],
+      "open_questions": []
+    },
+    "review": {
+      "run_id": "56e7153827f04b4e844f47177ae49536",
+      "design_token": "958000240d0217f4cd7a389bb968fb2c02d9585c603c13e04e0c3dce5d49ac36",
+      "reviewer": "fixture-reviewer",
+      "decision": "approve",
+      "reviewed_at": "2026-12-18T19:42:34.681458+00:00"
+    },
+    "candidate": {
+      "sha": "f2d4694c6156749dc4866670df4bc8b8f3becdde",
+      "paths": [
+        "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+        "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java",
+        "src/main/resources/db/002-redirect-count.sql",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkRedirectTest.java",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkRepositoryTest.java"
+      ],
+      "summary": "5 files changed, 134 insertions(+), 5 deletions(-)"
+    },
+    "verification": {
+      "sha": "f2d4694c6156749dc4866670df4bc8b8f3becdde",
+      "build": "passed",
+      "smoke": "passed",
+      "tests_run": 27,
+      "analytics": true,
+      "checked_at": "2026-12-18T19:43:29.117392+00:00"
+    },
+    "release_token": "1f630dadc784298aa16ef61d0ee154a5474cddb1128357f388d6663ca548c00a",
+    "workers": {
+      "implementation": {
+        "paths": [
+          "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+          "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java",
+          "src/main/resources/db/002-redirect-count.sql"
+        ]
+      },
+      "tests": {
+        "paths": [
+          "src/test/java/io/github/sriped/shortlink/ShortLinkRedirectTest.java",
+          "src/test/java/io/github/sriped/shortlink/ShortLinkRepositoryTest.java"
+        ]
+      }
+    }
+  }
+}
