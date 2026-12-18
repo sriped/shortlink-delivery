@@ -6,8 +6,11 @@ import java.security.SecureRandom;
 import java.sql.SQLException;
 import java.util.Base64;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,6 +40,16 @@ class ShortLinkController {
         } catch (URISyntaxException malformed) {
             return false;
         }
+    }
+
+    @GetMapping("/{code}")
+    ResponseEntity<Void> redirect(@PathVariable String code) throws SQLException {
+        String target = records.findTarget(code)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(target))
+                .cacheControl(CacheControl.noStore())
+                .build();
     }
 
     @PostMapping("/links")
