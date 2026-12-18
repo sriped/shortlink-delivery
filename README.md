@@ -68,3 +68,13 @@ Inspect the local candidate before running its code. Use `uv run python -m deliv
 Use `status RUN_ID` to inspect the SHA, file summary, verification time and results. A failed check sets `verification_failed` and blocks approval. You can retry verification after correcting an environment failure. Passing both checks opens `release_review` with a token specific to the candidate, approved design and recorded evidence.
 
 After inspecting the diff and results, run `uv run python -m delivery.runner approve RUN_ID RELEASE_TOKEN --reviewer "Your name"` or substitute `reject`. This records the final decision locally. Merging and deployment are separate actions.
+
+## Replay the greenfield scenario
+
+In a clone with full Git history and tags, run `uv run python -m delivery.greenfield`. This offline walkthrough starts at the [storage-only baseline](https://github.com/sriped/shortlink-delivery/commit/ebe5436). The requirement is to create short links and redirect visitors after the service restarts.
+
+1. The fixture supplies a design and records an automated design decision as `fixture-reviewer`. No Codex login is needed.
+2. Two workers independently retrieve the implementation and test files from `core-v1`. The runner checks file scope, joins the changes in a detached worktree, and compares the entire resulting source tree with that tag.
+3. The candidate must pass Maven verification and the HTTP restart smoke test before reaching release review. The command leaves the final decision to the reviewer.
+
+The [recorded run](evidence/greenfield.json) passed 23 Java tests and the restart check. It used simulated model responses and real Git operations, SQLite storage, and JVMs. Inspect the [historical source changes](https://github.com/sriped/shortlink-delivery/compare/ebe5436...core-v1) or use `git show refs/delivery/candidates/RUN_ID` with your own run ID. Each replay gets a new local candidate SHA, timestamps, and review tokens.

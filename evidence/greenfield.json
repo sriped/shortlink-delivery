@@ -1,0 +1,65 @@
+{
+  "mode": "historical fixture with simulated Codex responses",
+  "source_revision": "18b212fe18b071446e25119706e4a2122f3c4a1b",
+  "source_matches_fixture": true,
+  "run": {
+    "run_id": "c9f98fdd274443158a606601bd6f8838",
+    "requirement": "Create persistent short links and redirect visitors to the original URL.",
+    "base_commit": "ebe54363bca83f95f76a6d32a1440d51f4c50130",
+    "phase": "release_review",
+    "created_at": "2026-12-18T17:07:42.024804+00:00",
+    "analysis": {
+      "intent": "Expose the existing SQLite link repository over HTTP.",
+      "acceptance_criteria": [
+        "POST /links returns a matching path and Location header, or 400 for invalid destinations.",
+        "Retry collisions up to five times without overwriting a link.",
+        "GET returns 302 with the exact saved destination after restart, or 404 for unknown codes."
+      ],
+      "impacted_files": [
+        "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java"
+      ],
+      "open_questions": []
+    },
+    "review": {
+      "run_id": "c9f98fdd274443158a606601bd6f8838",
+      "design_token": "efd45b72403b0d2138a5ebd5ca8d826e16969406a311733a293d680a5c3969e3",
+      "reviewer": "fixture-reviewer",
+      "decision": "approve",
+      "reviewed_at": "2026-12-18T17:07:43.141647+00:00"
+    },
+    "candidate": {
+      "sha": "13bc6ea616344dfcfcf4fbd545ef10ea89a3a5d6",
+      "paths": [
+        "src/main/java/io/github/sriped/shortlink/AliasGenerator.java",
+        "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+        "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkCreationTest.java",
+        "src/test/java/io/github/sriped/shortlink/ShortLinkRedirectTest.java"
+      ],
+      "summary": "5 files changed, 264 insertions(+)"
+    },
+    "verification": {
+      "sha": "13bc6ea616344dfcfcf4fbd545ef10ea89a3a5d6",
+      "build": "passed",
+      "smoke": "passed",
+      "tests_run": 23,
+      "checked_at": "2026-12-18T17:08:36.643769+00:00"
+    },
+    "release_token": "f208c400c44c37dd11988cd9bbe1bc9e908c1c41d8248f7a2874f2e94f373a70",
+    "workers": {
+      "implementation": {
+        "paths": [
+          "src/main/java/io/github/sriped/shortlink/AliasGenerator.java",
+          "src/main/java/io/github/sriped/shortlink/ShortLinkController.java"
+        ]
+      },
+      "tests": {
+        "paths": [
+          "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+          "src/test/java/io/github/sriped/shortlink/ShortLinkCreationTest.java",
+          "src/test/java/io/github/sriped/shortlink/ShortLinkRedirectTest.java"
+        ]
+      }
+    }
+  }
+}
