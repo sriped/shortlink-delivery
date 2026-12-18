@@ -94,3 +94,32 @@ def collect(run):
                 graph.done(role)
     ready = "integration" in graph.get_ready()
     return results, ready
+
+
+def assemble(run, proposals):
+    """Create a local Git object without changing the caller's index or branch."""
+    if set(proposals) != set(DEPENDENCIES["integration"]):
+        raise ValueError("Integration requires both workers")
+    with base_checkout(run["base_commit"], disposable_changes=True) as (checkout, _):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
+
+        paths = []
+        for role, files in proposals.items():
+            if not isinstance(files, dict):
+                raise ValueError("Missing worker files")
+            entries = [{"path": name, "content": content} for name, content in files.items()]
+            changes = validate_files(role, checkout, {"files": entries})
+            for name, content in changes.items():
+                target = checkout / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8", newline="\n")
+                paths.append(name)
+        git("add", "--", *paths)
+        staged = git("diff", "--cached", "--name-only", "--no-renames").splitlines()
+        if sorted(paths) != staged:
+            raise ValueError("Staged paths differ from the proposed changes")
+        tree = git("write-tree")
+        commit = git("-c", "user.name=Delivery Runner", "-c", "user.email=runner@localhost",
+                     "commit-tree", tree, "-p", run["base_commit"], "-m", "Candidate for " + run["run_id"])
+        return {"sha": commit, "paths": staged, "summary": git("diff", "--cached", "--shortstat")}

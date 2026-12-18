@@ -90,3 +90,35 @@ class ExecutionTest(unittest.TestCase):
                            ("implementation", "src/main/java/CON.java")]:
             with self.subTest(name=name), self.assertRaises(ValueError):
                 execution.validate_files(role, Path.cwd(), {"files": [{"path": name, "content": "x"}]})
+
+    def prepare_proposals(self):
+        self.review("approve")
+        proposals = {
+            "implementation": {"files": {"src/main/java/Health.java": "class Health {}"}},
+            "tests": {"files": {"src/test/java/HealthTest.java": "class HealthTest {}"}},
+        }
+        with patch("delivery.execution.collect", return_value=(proposals, True)):
+            runner.execute_run(self.db, self.run_id)
+
+    def test_candidate_is_pinned_and_does_not_change_the_working_branch(self):
+        self.prepare_proposals()
+        original = runner.git("rev-parse", "HEAD")
+        runner.integrate(self.db, self.run_id)
+        saved = runner.status(self.db, self.run_id)
+        self.assertEqual(saved["phase"], "candidate_ready")
+        sha = saved["candidate"]["sha"]
+        self.assertEqual(runner.git("rev-parse", sha + "^"), original)
+        self.assertEqual(runner.git("rev-parse", "HEAD"), original)
+        self.assertEqual(runner.git("show", sha + ":src/main/java/Health.java"), "class Health {}")
+        self.assertEqual(runner.git("show", sha + ":src/test/java/HealthTest.java"), "class HealthTest {}")
+        self.assertFalse(Path("src").exists())
+        runner.integrate(self.db, self.run_id)
+        self.assertEqual(runner.git("rev-parse", "refs/delivery/candidates/" + self.run_id), sha)
+
+    def test_integration_refuses_stale_worker_output(self):
+        self.prepare_proposals()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE worker_results SET design_token = 'stale' WHERE role = 'tests'")
+        with self.assertRaisesRegex(ValueError, "different design"):
+            runner.integrate(self.db, self.run_id)
+        self.assertEqual(runner.status(self.db, self.run_id)["phase"], "ready_for_integration")

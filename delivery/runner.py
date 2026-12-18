@@ -62,7 +62,10 @@ def read_run(db, run_id):
         if review is None or review["design_token"] != design_token(saved):
             raise RuntimeError("Review does not match the saved design")
         saved["review"] = dict(review)
-        if saved["phase"] in ("ready_for_integration", "execution_failed"):
+        if saved["phase"] == "candidate_ready":
+            row = db.execute("SELECT details FROM candidates WHERE run_id = ?", (run_id,)).fetchone()
+            saved["candidate"] = json.loads(row["details"])
+        if saved["phase"] in ("ready_for_integration", "execution_failed", "candidate_ready"):
             saved["workers"] = {}
             for worker in db.execute("SELECT * FROM worker_results WHERE run_id = ?", (run_id,)):
                 result = json.loads(worker["result"])
@@ -162,12 +165,37 @@ def execute_run(database, run_id):
     return ready
 
 
+def integrate(database, run_id):
+    from delivery.execution import assemble
+
+    if not database.is_file():
+        raise LookupError(f"Unknown run ID: {run_id}")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        run = read_run(db, run_id)
+        if run["phase"] == "candidate_ready":
+            return
+        if run["phase"] != "ready_for_integration" or run["review"]["decision"] != "approve":
+            raise ValueError("Integration requires two successful workers and an approved design")
+        proposals = {}
+        for worker in db.execute("SELECT * FROM worker_results WHERE run_id = ?", (run_id,)):
+            if worker["design_token"] != run["review"]["design_token"]:
+                raise ValueError("Worker result belongs to a different design")
+            proposals[worker["role"]] = json.loads(worker["result"]).get("files")
+        candidate = assemble(run, proposals)
+        db.execute("CREATE TABLE IF NOT EXISTS candidates (run_id TEXT PRIMARY KEY, details TEXT NOT NULL)")
+        db.execute("INSERT INTO candidates VALUES (?, ?)", (run_id, json.dumps(candidate)))
+        db.execute("UPDATE runs SET phase = 'candidate_ready' WHERE run_id = ?", (run_id,))
+        git("update-ref", "refs/delivery/candidates/" + run_id, candidate["sha"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("start", help="Record a requirement at HEAD").add_argument("requirement")
     commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
     commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
+    commands.add_parser("integrate", help="Combine worker proposals in a local Git candidate").add_argument("run_id")
     commands.add_parser("status", help="Read a saved run").add_argument("run_id")
     for action in ("approve", "reject"):
         review = commands.add_parser(action, help=f"{action.capitalize()} the proposed design")
@@ -186,6 +214,8 @@ def main():
             run_id = args.run_id
             if args.command == "analyze":
                 analyze_run(database, run_id)
+            elif args.command == "integrate":
+                integrate(database, run_id)
             elif args.command == "execute":
                 if not execute_run(database, run_id):
                     parser.error("Worker failed. Inspect status for the run.")
@@ -193,7 +223,7 @@ def main():
                 review_design(database, run_id, args.design_token, args.reviewer, args.command)
         print(json.dumps(status(database, run_id), indent=2))
     except subprocess.CalledProcessError:
-        parser.error("Run inside a Git checkout with at least one commit")
+        parser.error("Git command failed. Check the working directory and saved revision.")
     except (LookupError, OSError, sqlite3.Error, ValueError, RuntimeError) as error:
         parser.error(str(error))
 

@@ -67,7 +67,7 @@ def request_json(checkout, scratch, response_schema, prompt):
 
 
 @contextmanager
-def base_checkout(base_commit):
+def base_checkout(base_commit, *, disposable_changes=False):
     with tempfile.TemporaryDirectory() as folder:
         scratch = Path(folder)
         checkout = scratch / "base"
@@ -76,7 +76,10 @@ def base_checkout(base_commit):
         try:
             yield checkout, scratch
         finally:
-            subprocess.run(["git", "worktree", "remove", str(checkout)], check=True)
+            cleanup = ["git", "worktree", "remove"]
+            if disposable_changes:
+                cleanup.append("--force")
+            subprocess.run([*cleanup, str(checkout)], check=True)
 
 
 def analyze(run):

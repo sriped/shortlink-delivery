@@ -54,3 +54,9 @@ After design approval, run `uv run python -m delivery.runner execute RUN_ID`. Th
 The implementation worker proposes production Java and new SQL migrations. The test worker proposes Java tests. The runner checks their paths, waits for both workers, and stores the proposed file contents in SQLite with the design token. Use `uv run python -m delivery.runner status RUN_ID` to see the review decision and each worker's paths or failure type.
 
 Successful runs stop at `ready_for_integration`. A failed worker blocks integration and sets `execution_failed`. A second execution of the same run is refused. The proposals still require integration, compilation, and test execution. If the process is forcibly terminated during execution, the run can remain in `executing`. Start a fresh run and review its proposal before retrying.
+
+## Inspect an integrated candidate
+
+Run `uv run python -m delivery.runner integrate RUN_ID` when both workers finish. The runner rechecks each proposal against the approved design and its file scope, stages the files in a disposable worktree, and saves a local candidate under `refs/delivery/candidates/RUN_ID`. The JSON result includes the candidate SHA, changed paths, and diff summary.
+
+Use `git show refs/delivery/candidates/RUN_ID` to review the changes. The candidate starts at the original base commit and leaves the current branch and index intact. Repeating integration returns the same candidate.
