@@ -90,3 +90,7 @@ Run `uv run python -m delivery.brownfield` from a full clone. The offline fixtur
 ## Resolve an ambiguous requirement
 
 When analysis returns `clarification`, inspect the open questions. For example, ?Old links should stop working? leaves the deadline and existing links unspecified. Run `uv run python -m delivery.runner clarify RUN_ID "Use optional UTC deadlines. Existing links never expire."` and then run `analyze RUN_ID` again. The recorded question and answer travel with the original requirement and base revision. Approval stays blocked until analysis has resolved all open questions.
+
+## Change a requirement before release
+
+Run `uv run python -m delivery.runner revise RUN_ID "Complete replacement requirement"` and use the returned **new run ID** for fresh analysis. The original run becomes `superseded`. Its status retains the previous design, candidate and evidence for inspection. The new run retains the original Git base and links back to its predecessor. It must pass analysis, approval, parallel execution and verification again. Tokens from either earlier gate cannot authorize the revised work.

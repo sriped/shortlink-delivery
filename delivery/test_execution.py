@@ -172,3 +172,29 @@ class ExecutionTest(unittest.TestCase):
         runner.git("update-ref", "refs/delivery/candidates/" + self.run_id, "HEAD")
         with self.assertRaisesRegex(ValueError, "reference changed"):
             runner.verify_candidate(self.db, self.run_id)
+
+    def test_revision_supersedes_verified_release_and_requires_new_approval(self):
+        self.prepare_proposals()
+        runner.integrate(self.db, self.run_id)
+        previous = runner.status(self.db, self.run_id)
+        evidence = {"sha": previous["candidate"]["sha"], "build": "passed", "smoke": "passed"}
+        with patch("delivery.verification.run_checks", return_value=evidence):
+            runner.verify_candidate(self.db, self.run_id)
+        ready = runner.status(self.db, self.run_id)
+        replacement = runner.revise(self.db, self.run_id, "Report the database status too")
+        old = runner.status(self.db, self.run_id)
+        self.assertEqual(old["next_id"], replacement)
+        self.assertEqual(old["previous_state"], ready)
+        with self.assertRaises(ValueError):
+            runner.review_design(self.db, self.run_id, ready["release_token"], "Reviewer", "approve")
+        fresh = runner.status(self.db, replacement)
+        self.assertEqual(fresh["previous_id"], self.run_id)
+        self.assertEqual(fresh["base_commit"], ready["base_commit"])
+        self.assertEqual(fresh["phase"], "intake")
+        self.assertNotIn("verification", fresh)
+        with patch("delivery.analysis.ask_codex", return_value=self.proposal):
+            runner.analyze_run(self.db, replacement)
+        with self.assertRaises(ValueError):
+            runner.review_design(self.db, replacement, ready["review"]["design_token"], "Reviewer", "approve")
+        with self.assertRaises(ValueError):
+            runner.execute_run(self.db, replacement)

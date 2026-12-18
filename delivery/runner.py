@@ -53,6 +53,15 @@ def read_run(db, run_id):
     if record is None:
         raise LookupError(f"Unknown run ID: {run_id}")
     saved = dict(record)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='revisions'").fetchone():
+        parent = db.execute("SELECT previous_id FROM revisions WHERE next_id = ?", (run_id,)).fetchone()
+        if parent:
+            saved["previous_id"] = parent[0]
+    if saved["phase"] == "superseded":
+        revision = db.execute("SELECT * FROM revisions WHERE previous_id = ?", (run_id,)).fetchone()
+        saved["next_id"] = revision["next_id"]
+        saved["previous_state"] = json.loads(revision["snapshot"])
+        return saved
     if saved["phase"] == "intake":
         return saved
 
@@ -136,6 +145,33 @@ def review_design(database, run_id, token, reviewer, decision):
         """, (run_id, token, reviewer.strip(), decision, datetime.now(timezone.utc).isoformat()))
         phase = "approved" if decision == "approve" else "rejected"
         db.execute("UPDATE runs SET phase = ? WHERE run_id = ?", (phase, run_id))
+
+
+def revise(database, run_id, requirement):
+    """Retain the prior decision record and return a new intake on the same Git base."""
+    if not requirement.strip():
+        raise ValueError("A revised requirement is required")
+    if not database.is_file():
+        raise LookupError(f"Unknown run ID: {run_id}")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        prior = read_run(db, run_id)
+        if prior["phase"] in ("executing", "accepted", "release_rejected", "rejected", "superseded"):
+            raise ValueError("This run cannot be revised")
+        if prior["requirement"] == requirement.strip():
+            raise ValueError("The requirement did not change")
+        db.execute("""CREATE TABLE IF NOT EXISTS revisions (
+            previous_id TEXT PRIMARY KEY REFERENCES runs(run_id),
+            next_id TEXT UNIQUE NOT NULL REFERENCES runs(run_id),
+            snapshot TEXT NOT NULL
+        )""")
+        next_id = uuid.uuid4().hex
+        db.execute("""INSERT INTO runs (run_id, requirement, base_commit, phase, created_at)
+                      VALUES (?, ?, ?, 'intake', ?)""",
+                   (next_id, requirement.strip(), prior["base_commit"], datetime.now(timezone.utc).isoformat()))
+        db.execute("INSERT INTO revisions VALUES (?, ?, ?)", (run_id, next_id, json.dumps(prior)))
+        db.execute("UPDATE runs SET phase = 'superseded' WHERE run_id = ?", (run_id,))
+        return next_id
 
 
 def clarify(database, run_id, answer):
@@ -292,6 +328,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("start", help="Record a requirement at HEAD").add_argument("requirement")
+    revision = commands.add_parser("revise", help="Replace a pending requirement and invalidate prior approvals")
+    revision.add_argument("run_id")
+    revision.add_argument("requirement")
     clarification = commands.add_parser("clarify", help="Answer the open design questions")
     clarification.add_argument("run_id")
     clarification.add_argument("answer")
@@ -315,7 +354,9 @@ def main():
             run_id = start(database, requirement)
         else:
             run_id = args.run_id
-            if args.command == "clarify":
+            if args.command == "revise":
+                run_id = revise(database, run_id, args.requirement)
+            elif args.command == "clarify":
                 clarify(database, run_id, args.answer)
             elif args.command == "analyze":
                 analyze_run(database, run_id)
