@@ -2,9 +2,7 @@ package io.github.sriped.shortlink;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.security.SecureRandom;
 import java.sql.SQLException;
-import java.util.Base64;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -18,11 +16,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class ShortLinkController {
-    private final ShortLinkRepository records;
-    private final SecureRandom entropy = new SecureRandom();
+    private static final int ALLOCATION_LIMIT = 5;
 
-    ShortLinkController(ShortLinkRepository records) {
+    private final ShortLinkRepository records;
+    private final AliasGenerator aliases;
+
+    ShortLinkController(ShortLinkRepository records, AliasGenerator aliases) {
         this.records = records;
+        this.aliases = aliases;
     }
 
     record Submission(String url) {}
@@ -58,14 +59,13 @@ class ShortLinkController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected an absolute HTTP or HTTPS URL with a host");
         }
 
-        byte[] seed = new byte[6];
-        entropy.nextBytes(seed);
-        String alias = Base64.getUrlEncoder().withoutPadding().encodeToString(seed);
-        if (!records.insertIfAbsent(alias, submission.url())) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        for (int draw = 0; draw < ALLOCATION_LIMIT; draw++) {
+            String alias = aliases.generate();
+            if (records.insertIfAbsent(alias, submission.url())) {
+                String path = "/" + alias;
+                return ResponseEntity.created(URI.create(path)).body(new Receipt(alias, path));
+            }
         }
-
-        String path = "/" + alias;
-        return ResponseEntity.created(URI.create(path)).body(new Receipt(alias, path));
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Unable to allocate a short code");
     }
 }
