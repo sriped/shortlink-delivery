@@ -118,3 +118,7 @@ An unavailable analysis process leaves the run in `analysis_blocked` with retry 
 ## Measure recovery
 
 `python -m delivery.recovery` deliberately submits a forbidden build file from the test worker, then retries with the historical test proposal. The [recorded drill](evidence/recovery.json) measures actual checks with simulated worker responses. Use `python -m delivery.runner metrics RUN_ID` for one run. Observed time spans the first and last recorded events, including any time waiting for a reviewer. Recovery time runs from the first failure to verified release review. Missing recovery or release decisions appear as `null`. These measurements describe one local exercise and do not estimate production reliability.
+
+## Run the reviewer suite
+
+From the root of a full clone with tags, use `python -m delivery.verify` (Python 3.11+, JDK 21 and Git). The Maven wrapper downloads dependencies on the first run. No model key or Codex session is needed. The command checks the workflow tests, builds committed HEAD in a temporary checkout, runs the HTTP restart checks, then replays all four fixtures. It writes local run records and candidate refs. GitHub Actions runs the same command on pushes and pull requests.
