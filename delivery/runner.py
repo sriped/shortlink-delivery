@@ -62,6 +62,10 @@ def read_run(db, run_id):
         parent = db.execute("SELECT previous_id FROM revisions WHERE next_id = ?", (run_id,)).fetchone()
         if parent:
             saved["previous_id"] = parent[0]
+    if saved["phase"] == "rolled_back":
+        record = db.execute("SELECT snapshot FROM rollbacks WHERE run_id = ?", (run_id,)).fetchone()
+        saved["previous_state"] = json.loads(record[0])
+        return saved
     if saved["phase"] == "superseded":
         revision = db.execute("SELECT * FROM revisions WHERE previous_id = ?", (run_id,)).fetchone()
         saved["next_id"] = revision["next_id"]
@@ -161,7 +165,7 @@ def revise(database, run_id, requirement):
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         prior = read_run(db, run_id)
-        if prior["phase"] in ("executing", "accepted", "release_rejected", "rejected", "superseded"):
+        if prior["phase"] in ("rolled_back", "executing", "accepted", "release_rejected", "rejected", "superseded"):
             raise ValueError("This run cannot be revised")
         if prior["requirement"] == requirement.strip():
             raise ValueError("The requirement did not change")
@@ -216,6 +220,22 @@ def analyze_run(database, run_id):
 MAX_REPAIRS = 2
 
 
+def rollback(database, run_id):
+    """Retire failed work without switching the user's checkout."""
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        run = read_run(db, run_id)
+        if run["phase"] not in ("execution_failed", "verification_failed", "executing"):
+            raise ValueError("Rollback requires failed or interrupted work")
+        db.execute("CREATE TABLE IF NOT EXISTS rollbacks (run_id TEXT PRIMARY KEY, snapshot TEXT)")
+        db.execute("INSERT INTO rollbacks VALUES (?, ?)", (run_id, json.dumps(run)))
+        db.execute("UPDATE runs SET phase = 'rolled_back' WHERE run_id = ?", (run_id,))
+        if "candidate" in run:
+            sha = run["candidate"]["sha"]
+            git("update-ref", "refs/delivery/abandoned/" + run_id, sha)
+            git("update-ref", "refs/delivery/candidates/" + run_id, run["base_commit"], sha)
+
+
 def archive_failure(db, run):
     if run["phase"] not in ("execution_failed", "verification_failed"):
         raise ValueError("Repair requires a failed worker or failed checks")
@@ -231,6 +251,7 @@ def archive_failure(db, run):
         feedback["verification"] = run["verification"]
         sha = run["candidate"]["sha"]
         git("update-ref", f"refs/delivery/failed/{run_id}/{attempt}", sha)
+        git("update-ref", "refs/delivery/candidates/" + run_id, run["base_commit"], sha)
         db.execute("DELETE FROM verifications WHERE run_id = ?", (run_id,))
         db.execute("DELETE FROM candidates WHERE run_id = ?", (run_id,))
     db.execute("INSERT INTO repairs VALUES (?, ?, ?, ?)",
@@ -369,6 +390,7 @@ def main():
     clarification.add_argument("run_id")
     clarification.add_argument("answer")
     commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
+    commands.add_parser("rollback", help="Retire failed or interrupted work").add_argument("run_id")
     commands.add_parser("repair", help="Retry workers with failure feedback").add_argument("run_id")
     commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
     commands.add_parser("integrate", help="Combine worker proposals in a local Git candidate").add_argument("run_id")
@@ -395,6 +417,8 @@ def main():
                 clarify(database, run_id, args.answer)
             elif args.command == "analyze":
                 analyze_run(database, run_id)
+            elif args.command == "rollback":
+                rollback(database, run_id)
             elif args.command == "verify":
                 if not verify_candidate(database, run_id):
                     parser.error("Candidate verification failed. Inspect status for details.")

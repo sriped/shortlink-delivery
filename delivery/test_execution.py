@@ -103,6 +103,29 @@ class ExecutionTest(unittest.TestCase):
                 runner.execute_run(self.db, self.run_id, repairing=True)
             self.assertEqual(worker.call_count, 2)
 
+    def test_rollback_preserves_evidence_and_user_files(self):
+        self.prepare_proposals()
+        runner.integrate(self.db, self.run_id)
+        ref = "refs/delivery/candidates/" + self.run_id
+        sha = runner.git("rev-parse", ref)
+        base = runner.git("rev-parse", "HEAD")
+        checks = {"sha": sha, "build": "passed", "smoke": "failed"}
+        with patch("delivery.verification.run_checks", return_value=checks):
+            self.assertFalse(runner.verify_candidate(self.db, self.run_id))
+        Path("notes").write_text("keep me")
+        runner.rollback(self.db, self.run_id)
+        after = runner.status(self.db, self.run_id)
+        self.assertEqual(after["phase"], "rolled_back")
+        self.assertEqual(after["previous_state"]["verification"]["smoke"], "failed")
+        self.assertEqual(runner.git("rev-parse", ref), base)
+        self.assertEqual(runner.git("rev-parse", "refs/delivery/abandoned/" + self.run_id), sha)
+        self.assertEqual(runner.git("rev-parse", "HEAD"), base)
+        self.assertEqual(Path("notes").read_text(), "keep me")
+        with self.assertRaises(ValueError):
+            runner.execute_run(self.db, self.run_id, repairing=True)
+        with self.assertRaises(ValueError):
+            runner.verify_candidate(self.db, self.run_id)
+
     def test_scopes_and_paths(self):
         for role, name in [("tests", "src/main/java/Bad.java"), ("implementation", "src/test/java/Bad.java"),
                            ("tests", "src/test/java/../../Bad.java"), ("implementation", "pom.xml"),

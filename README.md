@@ -102,3 +102,7 @@ Run `uv run python -m delivery.ambiguous` to reproduce the [two recorded candida
 ## Repair a failed run
 
 Use `python -m delivery.runner repair RUN_ID` after worker or verification failure. Each invocation spends one of two repair attempts on fresh proposals against the approved base. Both workers receive the latest failure stage, affected paths and available error types. Prior snapshots stay in SQLite, and failed candidates remain under `refs/delivery/failed/RUN_ID/ATTEMPT`. After a successful repair run `integrate` and `verify` again. Rechecking an unchanged candidate for an infrastructure failure does not regenerate code or spend a repair attempt.
+
+## Stop failed or interrupted work
+
+Run `python -m delivery.runner rollback RUN_ID` to close a failed run or cancel publication of an interrupted worker batch. An in-flight process may finish, but the runner rejects late results. A failed candidate is archived under `refs/delivery/abandoned/RUN_ID` and its local candidate ref is restored to the saved base only if the SHA still matches. The terminal `rolled_back` status includes the previous failure. The working branch, uncommitted files and deployed databases stay untouched. After two unsuccessful repairs, inspect the evidence and roll back before starting fresh.
