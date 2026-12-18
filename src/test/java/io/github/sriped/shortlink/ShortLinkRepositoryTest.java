@@ -1,11 +1,13 @@
 package io.github.sriped.shortlink;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ClassPathResource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,7 +27,7 @@ class ShortLinkRepositoryTest {
              var query = session.createStatement();
              var result = query.executeQuery("PRAGMA user_version")) {
             assertThat(result.next()).isTrue();
-            assertThat(result.getInt(1)).isEqualTo(1);
+            assertThat(result.getInt(1)).isEqualTo(2);
         }
     }
 
@@ -47,5 +49,38 @@ class ShortLinkRepositoryTest {
         assertThatThrownBy(() -> new ShortLinkRepository(file))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("Unsupported database version: 999");
+    }
+
+    @Test
+    void upgradesExistingLinksAndPreservesCountsOnReopen(@TempDir Path folder) throws Exception {
+        String file = folder.resolve("upgrade.db").toString();
+        String jdbc = "jdbc:sqlite:" + file;
+        try (var session = DriverManager.getConnection(jdbc); var setup = session.createStatement()) {
+            var baseline = new ClassPathResource("db/001-create-short-links.sql");
+            setup.execute(baseline.getContentAsString(StandardCharsets.UTF_8));
+            setup.execute("INSERT INTO short_links VALUES ('old', 'https://example.org/old')");
+            setup.execute("PRAGMA user_version = 1");
+        }
+
+        var upgraded = new ShortLinkRepository(file);
+        assertThat(upgraded.findTarget("old")).contains("https://example.org/old");
+        assertThat(upgraded.insertIfAbsent("new", "https://example.org/new")).isTrue();
+        try (var session = DriverManager.getConnection(jdbc); var query = session.createStatement()) {
+            try (var rows = query.executeQuery("SELECT COUNT(*) FROM short_links WHERE clicks = 0")) {
+                assertThat(rows.next()).isTrue();
+                assertThat(rows.getInt(1)).isEqualTo(2);
+            }
+            assertThatThrownBy(() -> query.executeUpdate("UPDATE short_links SET clicks = -1"))
+                    .isInstanceOf(SQLException.class);
+            query.executeUpdate("UPDATE short_links SET clicks = 7 WHERE alias = 'old'");
+        }
+
+        new ShortLinkRepository(file);
+        try (var session = DriverManager.getConnection(jdbc);
+             var query = session.createStatement();
+             var row = query.executeQuery("SELECT clicks FROM short_links WHERE alias = 'old'")) {
+            assertThat(row.next()).isTrue();
+            assertThat(row.getLong(1)).isEqualTo(7L);
+        }
     }
 }

@@ -16,7 +16,9 @@ import org.sqlite.SQLiteDataSource;
 @Repository
 class ShortLinkRepository {
     // Append one SQL statement per version. SQLite user_version counts applied scripts.
-    private static final List<String> SCHEMA_STEPS = List.of("db/001-create-short-links.sql");
+    private static final List<String> SCHEMA_STEPS = List.of(
+            "db/001-create-short-links.sql",
+            "db/002-redirect-count.sql");
     private final SQLiteDataSource database;
 
     ShortLinkRepository(@Value("${shortlink.database}") String databaseFile) throws SQLException, IOException {
