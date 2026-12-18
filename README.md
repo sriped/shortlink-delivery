@@ -98,3 +98,7 @@ Run `uv run python -m delivery.runner revise RUN_ID "Complete replacement requir
 ## Replay a changing expiration policy
 
 Run `uv run python -m delivery.ambiguous` to reproduce the [two recorded candidates](evidence/ambiguous.json). The first simulated clarification chooses 404 for expired links. The fixture adjusts both the implementation and its deadline test to exercise that policy. A revised requirement switches to 410, invalidates the earlier release token and repeats both workers and all checks. Each candidate runs real Maven and HTTP tests against the same analytics baseline. The final run pauses for a release decision.
+
+## Repair a failed run
+
+Use `python -m delivery.runner repair RUN_ID` after worker or verification failure. Each invocation spends one of two repair attempts on fresh proposals against the approved base. Both workers receive the latest failure stage, affected paths and available error types. Prior snapshots stay in SQLite, and failed candidates remain under `refs/delivery/failed/RUN_ID/ATTEMPT`. After a successful repair run `integrate` and `verify` again. Rechecking an unchanged candidate for an infrastructure failure does not regenerate code or spend a repair attempt.

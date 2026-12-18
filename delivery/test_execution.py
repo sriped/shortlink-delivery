@@ -84,6 +84,25 @@ class ExecutionTest(unittest.TestCase):
         self.assertIn("error", saved["workers"]["tests"])
         self.assertIn("paths", saved["workers"]["implementation"])
 
+    def test_repair_passes_feedback_and_enforces_budget(self):
+        self.prepare_proposals()
+        runner.integrate(self.db, self.run_id)
+        sha = runner.status(self.db, self.run_id)["candidate"]["sha"]
+        checks = {"sha": sha, "build": "failed", "smoke": "pending"}
+        with patch("delivery.verification.run_checks", return_value=checks):
+            self.assertFalse(runner.verify_candidate(self.db, self.run_id))
+        failure = {"tests": {"error": "ValueError"}}
+        with patch("delivery.execution.collect", return_value=(failure, False)) as worker:
+            self.assertFalse(runner.execute_run(self.db, self.run_id, repairing=True))
+            retry = worker.call_args.args[0]
+            self.assertEqual(retry["repairs"][0]["verification"]["build"], "failed")
+            self.assertNotIn("candidate", retry)
+            self.assertEqual(runner.git("rev-parse", f"refs/delivery/failed/{self.run_id}/1"), sha)
+            self.assertFalse(runner.execute_run(self.db, self.run_id, repairing=True))
+            with self.assertRaisesRegex(ValueError, "budget"):
+                runner.execute_run(self.db, self.run_id, repairing=True)
+            self.assertEqual(worker.call_count, 2)
+
     def test_scopes_and_paths(self):
         for role, name in [("tests", "src/main/java/Bad.java"), ("implementation", "src/test/java/Bad.java"),
                            ("tests", "src/test/java/../../Bad.java"), ("implementation", "pom.xml"),

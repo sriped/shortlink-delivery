@@ -53,6 +53,11 @@ def read_run(db, run_id):
     if record is None:
         raise LookupError(f"Unknown run ID: {run_id}")
     saved = dict(record)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone():
+        history = [json.loads(row[0]) for row in db.execute(
+            "SELECT feedback FROM repairs WHERE run_id = ? ORDER BY attempt", (run_id,))]
+        if history:
+            saved["repairs"] = history
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='revisions'").fetchone():
         parent = db.execute("SELECT previous_id FROM revisions WHERE next_id = ?", (run_id,)).fetchone()
         if parent:
@@ -208,7 +213,32 @@ def analyze_run(database, run_id):
             db.execute("INSERT INTO analyses VALUES (?, ?)", (run_id, json.dumps(proposal)))
 
 
-def execute_run(database, run_id):
+MAX_REPAIRS = 2
+
+
+def archive_failure(db, run):
+    if run["phase"] not in ("execution_failed", "verification_failed"):
+        raise ValueError("Repair requires a failed worker or failed checks")
+    attempt = len(run.get("repairs", [])) + 1
+    if attempt > MAX_REPAIRS:
+        raise ValueError("Repair budget exhausted")
+    db.execute("""CREATE TABLE IF NOT EXISTS repairs (
+        run_id TEXT, attempt INTEGER, feedback TEXT, snapshot TEXT,
+        PRIMARY KEY(run_id, attempt))""")
+    run_id = run["run_id"]
+    feedback = {"attempt": attempt, "phase": run["phase"], "workers": run["workers"]}
+    if "verification" in run:
+        feedback["verification"] = run["verification"]
+        sha = run["candidate"]["sha"]
+        git("update-ref", f"refs/delivery/failed/{run_id}/{attempt}", sha)
+        db.execute("DELETE FROM verifications WHERE run_id = ?", (run_id,))
+        db.execute("DELETE FROM candidates WHERE run_id = ?", (run_id,))
+    db.execute("INSERT INTO repairs VALUES (?, ?, ?, ?)",
+               (run_id, attempt, json.dumps(feedback), json.dumps(run)))
+    db.execute("DELETE FROM worker_results WHERE run_id = ?", (run_id,))
+
+
+def execute_run(database, run_id, repairing=False):
     from delivery.execution import collect
 
     if not database.is_file():
@@ -216,7 +246,9 @@ def execute_run(database, run_id):
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         run = read_run(db, run_id)
-        if run["phase"] != "approved" or run["review"]["decision"] != "approve":
+        if repairing:
+            archive_failure(db, run)
+        elif run["phase"] != "approved" or run["review"]["decision"] != "approve":
             raise ValueError("Execution requires an approved design")
         db.execute("""
             CREATE TABLE IF NOT EXISTS worker_results (
@@ -228,6 +260,8 @@ def execute_run(database, run_id):
             )
         """)
         db.execute("UPDATE runs SET phase = 'executing' WHERE run_id = ?", (run_id,))
+
+        run = read_run(db, run_id)
 
     # Release the database lock while Codex works. Only the claimant can publish results.
     results, ready = collect(run)
@@ -335,6 +369,7 @@ def main():
     clarification.add_argument("run_id")
     clarification.add_argument("answer")
     commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
+    commands.add_parser("repair", help="Retry workers with failure feedback").add_argument("run_id")
     commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
     commands.add_parser("integrate", help="Combine worker proposals in a local Git candidate").add_argument("run_id")
     commands.add_parser("verify", help="Build and smoke-test the candidate").add_argument("run_id")
@@ -365,8 +400,8 @@ def main():
                     parser.error("Candidate verification failed. Inspect status for details.")
             elif args.command == "integrate":
                 integrate(database, run_id)
-            elif args.command == "execute":
-                if not execute_run(database, run_id):
+            elif args.command in ("execute", "repair"):
+                if not execute_run(database, run_id, repairing=args.command == "repair"):
                     parser.error("Worker failed. Inspect status for the run.")
             elif args.command in ("approve", "reject"):
                 review_design(database, run_id, args.token, args.reviewer, args.command)
