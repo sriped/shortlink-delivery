@@ -41,14 +41,36 @@ def status(database, run_id):
             db.row_factory = sqlite3.Row
             record = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
             if record is not None:
-                return dict(record)
+                saved = dict(record)
+                if saved["phase"] != "intake":
+                    row = db.execute("SELECT proposal FROM analyses WHERE run_id = ?", (run_id,)).fetchone()
+                    if row:
+                        saved["analysis"] = json.loads(row[0])
+                return saved
     raise LookupError(f"Unknown run ID: {run_id}")
+
+
+def analyze_run(database, run_id):
+    from delivery.analysis import analyze
+
+    run = status(database, run_id)
+    if run["phase"] != "intake":
+        return
+    proposal = analyze(run)
+    phase = "clarification" if proposal["open_questions"] else "design_review"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS analyses (run_id TEXT PRIMARY KEY, proposal TEXT NOT NULL)")
+        updated = db.execute("UPDATE runs SET phase = ? WHERE run_id = ? AND phase = 'intake'",
+                             (phase, run_id))
+        if updated.rowcount:
+            db.execute("INSERT INTO analyses VALUES (?, ?)", (run_id, json.dumps(proposal)))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("start", help="Record a requirement at HEAD").add_argument("requirement")
+    commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
     commands.add_parser("status", help="Read a saved run").add_argument("run_id")
     args = parser.parse_args()
     try:
@@ -60,10 +82,12 @@ def main():
             run_id = start(database, requirement)
         else:
             run_id = args.run_id
+            if args.command == "analyze":
+                analyze_run(database, run_id)
         print(json.dumps(status(database, run_id), indent=2))
     except subprocess.CalledProcessError:
         parser.error("Run inside a Git checkout with at least one commit")
-    except (LookupError, OSError, sqlite3.Error) as error:
+    except (LookupError, OSError, sqlite3.Error, ValueError, RuntimeError) as error:
         parser.error(str(error))
 
 
