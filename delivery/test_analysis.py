@@ -33,6 +33,19 @@ class AnalysisTest(unittest.TestCase):
         runner.git("-c", "user.name=Test", "-c", "user.email=test@example.org",
                    "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", message)
 
+    def test_outage_pauses_without_saving_diagnostics_and_can_resume(self):
+        with patch("delivery.analysis.ask_codex", side_effect=RuntimeError("sensitive output")):
+            with self.assertRaisesRegex(RuntimeError, "retry analyze"):
+                runner.analyze_run(self.database, self.run_id)
+        saved = runner.status(self.database, self.run_id)
+        self.assertEqual(saved["phase"], "analysis_blocked")
+        self.assertNotIn("sensitive output", json.dumps(saved))
+        with self.assertRaises(ValueError):
+            runner.execute_run(self.database, self.run_id)
+        with patch("delivery.analysis.ask_codex", return_value=self.proposal):
+            runner.analyze_run(self.database, self.run_id)
+        self.assertEqual(runner.status(self.database, self.run_id)["phase"], "design_review")
+
     def test_uses_saved_revision_and_reuses_the_result(self):
         baseline = runner.git("rev-parse", "HEAD")
         self.commit("Advance HEAD")

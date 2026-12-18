@@ -71,6 +71,9 @@ def read_run(db, run_id):
         saved["next_id"] = revision["next_id"]
         saved["previous_state"] = json.loads(revision["snapshot"])
         return saved
+    if saved["phase"] == "analysis_blocked":
+        saved["action"] = "Check the Codex CLI, login and connectivity, then rerun analyze."
+        return saved
     if saved["phase"] == "intake":
         return saved
 
@@ -205,14 +208,20 @@ def analyze_run(database, run_id):
     from delivery.analysis import analyze
 
     run = status(database, run_id)
-    if run["phase"] != "intake":
+    if run["phase"] not in ("intake", "analysis_blocked"):
         return
-    proposal = analyze(run)
+    try:
+        proposal = analyze(run)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("UPDATE runs SET phase = 'analysis_blocked' WHERE run_id = ? AND phase = ? AND requirement = ?",
+                       (run_id, run["phase"], run["requirement"]))
+        raise RuntimeError("Analysis unavailable. Check Git, Codex login and connectivity, then retry analyze.") from error
     phase = "clarification" if proposal["open_questions"] else "design_review"
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS analyses (run_id TEXT PRIMARY KEY, proposal TEXT NOT NULL)")
-        updated = db.execute("UPDATE runs SET phase = ? WHERE run_id = ? AND phase = 'intake' AND requirement = ?",
-                             (phase, run_id, run["requirement"]))
+        updated = db.execute("UPDATE runs SET phase = ? WHERE run_id = ? AND phase = ? AND requirement = ?",
+                             (phase, run_id, run["phase"], run["requirement"]))
         if updated.rowcount:
             db.execute("INSERT INTO analyses VALUES (?, ?)", (run_id, json.dumps(proposal)))
 

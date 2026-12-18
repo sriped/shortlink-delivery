@@ -106,3 +106,7 @@ Use `python -m delivery.runner repair RUN_ID` after worker or verification failu
 ## Stop failed or interrupted work
 
 Run `python -m delivery.runner rollback RUN_ID` to close a failed run or cancel publication of an interrupted worker batch. An in-flight process may finish, but the runner rejects late results. A failed candidate is archived under `refs/delivery/abandoned/RUN_ID` and its local candidate ref is restored to the saved base only if the SHA still matches. The terminal `rolled_back` status includes the previous failure. The working branch, uncommitted files and deployed databases stay untouched. After two unsuccessful repairs, inspect the evidence and roll back before starting fresh.
+
+## Model availability and file policy
+
+An unavailable analysis process leaves the run in `analysis_blocked` with retry instructions. Check Git, CLI installation, connectivity and `codex login status`, then repeat `analyze` with the same ID. Invalid structured output cannot open a review. Neither worker can overwrite an existing SQL migration, change build configuration or submit the other worker's Java files. Path checks restrict writes, but Java tests and builds execute code. Use an isolated machine without production credentials for untrusted changes.

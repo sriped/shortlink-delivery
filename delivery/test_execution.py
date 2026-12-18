@@ -126,6 +126,15 @@ class ExecutionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.verify_candidate(self.db, self.run_id)
 
+    def test_workers_cannot_rewrite_existing_migrations(self):
+        migration = Path("src/main/resources/db/001-init.sql")
+        migration.parent.mkdir(parents=True)
+        migration.write_text("SELECT 1;")
+        proposal = {"files": [{"path": migration.as_posix(), "content": "SELECT 2;"}]}
+        with self.assertRaisesRegex(ValueError, "scope"):
+            execution.validate_files("implementation", Path.cwd(), proposal)
+        self.assertEqual(migration.read_text(), "SELECT 1;")
+
     def test_scopes_and_paths(self):
         for role, name in [("tests", "src/main/java/Bad.java"), ("implementation", "src/test/java/Bad.java"),
                            ("tests", "src/test/java/../../Bad.java"), ("implementation", "pom.xml"),
