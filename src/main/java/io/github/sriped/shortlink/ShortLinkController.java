@@ -1,6 +1,7 @@
 package io.github.sriped.shortlink;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.security.SecureRandom;
 import java.sql.SQLException;
 import java.util.Base64;
@@ -24,10 +25,24 @@ class ShortLinkController {
     record Submission(String url) {}
     record Receipt(String code, String path) {}
 
+    private static boolean isWebAddress(String value) {
+        if (value == null) {
+            return false;
+        }
+        try {
+            URI address = new URI(value);
+            String scheme = address.getScheme();
+            return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && address.getHost() != null && address.getPort() <= 65535;
+        } catch (URISyntaxException malformed) {
+            return false;
+        }
+    }
+
     @PostMapping("/links")
     ResponseEntity<Receipt> create(@RequestBody Submission submission) throws SQLException {
-        if (submission.url() == null || submission.url().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A URL is required");
+        if (!isWebAddress(submission.url())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected an absolute HTTP or HTTPS URL with a host");
         }
 
         byte[] seed = new byte[6];
