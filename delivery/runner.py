@@ -138,6 +138,24 @@ def review_design(database, run_id, token, reviewer, decision):
         db.execute("UPDATE runs SET phase = ? WHERE run_id = ?", (phase, run_id))
 
 
+def clarify(database, run_id, answer):
+    if not answer.strip():
+        raise ValueError("Provide a nonblank answer")
+    if not database.is_file():
+        raise LookupError(f"Unknown run ID: {run_id}")
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        run = read_run(db, run_id)
+        if run["phase"] != "clarification":
+            raise ValueError("Run has no outstanding clarification")
+        questions = run["analysis"]["open_questions"]
+        clarification = "\n".join(f"Question: {question}" for question in questions)
+        requirement = run["requirement"] + "\n" + clarification + "\nAnswer: " + answer.strip()
+        db.execute("DELETE FROM analyses WHERE run_id = ?", (run_id,))
+        db.execute("UPDATE runs SET requirement = ?, phase = 'intake' WHERE run_id = ?",
+                   (requirement, run_id))
+
+
 def analyze_run(database, run_id):
     from delivery.analysis import analyze
 
@@ -148,8 +166,8 @@ def analyze_run(database, run_id):
     phase = "clarification" if proposal["open_questions"] else "design_review"
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS analyses (run_id TEXT PRIMARY KEY, proposal TEXT NOT NULL)")
-        updated = db.execute("UPDATE runs SET phase = ? WHERE run_id = ? AND phase = 'intake'",
-                             (phase, run_id))
+        updated = db.execute("UPDATE runs SET phase = ? WHERE run_id = ? AND phase = 'intake' AND requirement = ?",
+                             (phase, run_id, run["requirement"]))
         if updated.rowcount:
             db.execute("INSERT INTO analyses VALUES (?, ?)", (run_id, json.dumps(proposal)))
 
@@ -274,6 +292,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("start", help="Record a requirement at HEAD").add_argument("requirement")
+    clarification = commands.add_parser("clarify", help="Answer the open design questions")
+    clarification.add_argument("run_id")
+    clarification.add_argument("answer")
     commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
     commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
     commands.add_parser("integrate", help="Combine worker proposals in a local Git candidate").add_argument("run_id")
@@ -294,7 +315,9 @@ def main():
             run_id = start(database, requirement)
         else:
             run_id = args.run_id
-            if args.command == "analyze":
+            if args.command == "clarify":
+                clarify(database, run_id, args.answer)
+            elif args.command == "analyze":
                 analyze_run(database, run_id)
             elif args.command == "verify":
                 if not verify_candidate(database, run_id):

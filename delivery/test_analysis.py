@@ -104,3 +104,24 @@ class AnalysisTest(unittest.TestCase):
             runner.analyze_run(self.database, self.run_id)
         with self.assertRaises(ValueError):
             runner.review_design(self.database, self.run_id, "invalid", "Alex", "approve")
+
+    def test_clarification_preserves_base_and_requires_fresh_analysis(self):
+        initial = runner.status(self.database, self.run_id)
+        ambiguous = self.proposal | {"open_questions": ["Which visits count?"]}
+        with patch("delivery.analysis.ask_codex", return_value=ambiguous):
+            runner.analyze_run(self.database, self.run_id)
+        with self.assertRaises(ValueError):
+            runner.clarify(self.database, self.run_id, "  ")
+        runner.clarify(self.database, self.run_id, "Successful redirects only")
+        intake = runner.status(self.database, self.run_id)
+        self.assertEqual(intake["phase"], "intake")
+        self.assertEqual(intake["base_commit"], initial["base_commit"])
+        self.assertIn("Which visits count?", intake["requirement"])
+        self.assertIn("Successful redirects only", intake["requirement"])
+        self.assertNotIn("analysis", intake)
+        with self.assertRaises(ValueError):
+            runner.clarify(self.database, self.run_id, "Duplicate")
+        with patch("delivery.analysis.ask_codex", return_value=self.proposal) as model:
+            runner.analyze_run(self.database, self.run_id)
+            self.assertEqual(model.call_args.args[2], intake["requirement"])
+        self.assertEqual(runner.status(self.database, self.run_id)["phase"], "design_review")

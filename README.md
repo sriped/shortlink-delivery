@@ -86,3 +86,7 @@ After creating a link, use `GET /links/{code}/stats` to read its [click total](d
 ## Replay the brownfield analytics change
 
 Run `uv run python -m delivery.brownfield` from a full clone. The offline fixture starts with `core-v1` and supplies the source and test changes from the [analytics implementation](https://github.com/sriped/shortlink-delivery/compare/core-v1...86785a0). The runner reconstructs and builds a candidate, verifies the version-one migration and concurrent counting tests, and checks totals across two service processes. The [recorded run](evidence/brownfield.json) identifies the simulated inputs, automated design approval, changed paths, and verification result.
+
+## Resolve an ambiguous requirement
+
+When analysis returns `clarification`, inspect the open questions. For example, ?Old links should stop working? leaves the deadline and existing links unspecified. Run `uv run python -m delivery.runner clarify RUN_ID "Use optional UTC deadlines. Existing links never expire."` and then run `analyze RUN_ID` again. The recorded question and answer travel with the original requirement and base revision. Approval stays blocked until analysis has resolved all open questions.
