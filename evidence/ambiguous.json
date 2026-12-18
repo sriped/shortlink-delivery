@@ -1,0 +1,166 @@
+{
+  "clarification": {
+    "run_id": "5e92d3933efa4e0cb098eeca58687442",
+    "requirement": "Old links should stop working.",
+    "base_commit": "b16dd88efd525891577dce547b8203a36240119f",
+    "phase": "clarification",
+    "created_at": "2026-12-18T20:13:51.158844+00:00",
+    "analysis": {
+      "intent": "Determine when to stop redirecting.",
+      "acceptance_criteria": [
+        "Expired links stop redirecting."
+      ],
+      "impacted_files": [
+        "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+        "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java"
+      ],
+      "open_questions": [
+        "Who sets expiry, how are legacy links handled, and what status is returned?"
+      ]
+    }
+  },
+  "first_candidate": {
+    "mode": "historical fixture with simulated Codex responses",
+    "source_revision": "2ffc13c408721ad03b06a3060715b247907b510d",
+    "source_matches_fixture": false,
+    "run": {
+      "run_id": "5e92d3933efa4e0cb098eeca58687442",
+      "requirement": "Old links should stop working.\nQuestion: Who sets expiry, how are legacy links handled, and what status is returned?\nAnswer: Optional UTC deadline, legacy links stay valid, expiry returns 404.",
+      "base_commit": "b16dd88efd525891577dce547b8203a36240119f",
+      "phase": "release_review",
+      "created_at": "2026-12-18T20:13:51.158844+00:00",
+      "analysis": {
+        "intent": "Expire links at an optional UTC instant, preserving existing links.",
+        "acceptance_criteria": [
+          "Reject deadlines in the past.",
+          "Return 404 at and after expiry without counting a click.",
+          "Count successful redirects before expiry."
+        ],
+        "impacted_files": [
+          "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+          "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java"
+        ],
+        "open_questions": []
+      },
+      "review": {
+        "run_id": "5e92d3933efa4e0cb098eeca58687442",
+        "design_token": "6900006c62d7d719b922d4d28e7aef21e2d48ae6acac80b92a4f90ec879951aa",
+        "reviewer": "fixture-reviewer",
+        "decision": "approve",
+        "reviewed_at": "2026-12-18T20:13:53.120952+00:00"
+      },
+      "candidate": {
+        "sha": "53445e1e3ff35fd9b8b3b7712be17cf43d5eb242",
+        "paths": [
+          "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+          "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java",
+          "src/main/java/io/github/sriped/shortlink/ShortlinkApplication.java",
+          "src/main/resources/db/003-expiration.sql",
+          "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+          "src/test/java/io/github/sriped/shortlink/LinkExpiryTest.java",
+          "src/test/java/io/github/sriped/shortlink/ShortLinkRepositoryTest.java"
+        ],
+        "summary": "7 files changed, 110 insertions(+), 18 deletions(-)"
+      },
+      "verification": {
+        "sha": "53445e1e3ff35fd9b8b3b7712be17cf43d5eb242",
+        "build": "passed",
+        "smoke": "passed",
+        "tests_run": 29,
+        "analytics": true,
+        "checked_at": "2026-12-18T20:14:48.698797+00:00"
+      },
+      "release_token": "a796f5598876ea851897f40d7a067458e0b06d86a60ad906c96d02e803f89abf",
+      "workers": {
+        "implementation": {
+          "paths": [
+            "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+            "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java",
+            "src/main/java/io/github/sriped/shortlink/ShortlinkApplication.java",
+            "src/main/resources/db/003-expiration.sql"
+          ]
+        },
+        "tests": {
+          "paths": [
+            "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+            "src/test/java/io/github/sriped/shortlink/LinkExpiryTest.java",
+            "src/test/java/io/github/sriped/shortlink/ShortLinkRepositoryTest.java"
+          ]
+        }
+      }
+    }
+  },
+  "stale_token_rejected": true,
+  "revised_candidate": {
+    "mode": "historical fixture with simulated Codex responses",
+    "source_revision": "2ffc13c408721ad03b06a3060715b247907b510d",
+    "source_matches_fixture": true,
+    "run": {
+      "run_id": "6322cbac9dc749ef8c5a7cf724bc56e0",
+      "requirement": "Optional UTC deadline, legacy links stay valid, expiry returns 410.",
+      "base_commit": "b16dd88efd525891577dce547b8203a36240119f",
+      "phase": "release_review",
+      "created_at": "2026-12-18T20:14:48.790434+00:00",
+      "previous_id": "5e92d3933efa4e0cb098eeca58687442",
+      "analysis": {
+        "intent": "Expire links at an optional UTC instant, preserving existing links.",
+        "acceptance_criteria": [
+          "Reject deadlines in the past.",
+          "Return 410 at and after expiry without counting a click.",
+          "Count successful redirects before expiry."
+        ],
+        "impacted_files": [
+          "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+          "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java"
+        ],
+        "open_questions": []
+      },
+      "review": {
+        "run_id": "6322cbac9dc749ef8c5a7cf724bc56e0",
+        "design_token": "03f245849d4d241f2e2ceddf4284ec6f643e9549eace48dc1e4f6dbb913cdb72",
+        "reviewer": "fixture-reviewer",
+        "decision": "approve",
+        "reviewed_at": "2026-12-18T20:14:50.576398+00:00"
+      },
+      "candidate": {
+        "sha": "86d26246125738d71bab57cf07546bbb4636686a",
+        "paths": [
+          "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+          "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java",
+          "src/main/java/io/github/sriped/shortlink/ShortlinkApplication.java",
+          "src/main/resources/db/003-expiration.sql",
+          "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+          "src/test/java/io/github/sriped/shortlink/LinkExpiryTest.java",
+          "src/test/java/io/github/sriped/shortlink/ShortLinkRepositoryTest.java"
+        ],
+        "summary": "7 files changed, 110 insertions(+), 18 deletions(-)"
+      },
+      "verification": {
+        "sha": "86d26246125738d71bab57cf07546bbb4636686a",
+        "build": "passed",
+        "smoke": "passed",
+        "tests_run": 29,
+        "analytics": true,
+        "checked_at": "2026-12-18T20:15:44.988203+00:00"
+      },
+      "release_token": "85acccc5e1d1b25fe05d1c81c9b0abdb43a472133590b1be2adfc010b8b3d4c8",
+      "workers": {
+        "implementation": {
+          "paths": [
+            "src/main/java/io/github/sriped/shortlink/ShortLinkController.java",
+            "src/main/java/io/github/sriped/shortlink/ShortLinkRepository.java",
+            "src/main/java/io/github/sriped/shortlink/ShortlinkApplication.java",
+            "src/main/resources/db/003-expiration.sql"
+          ]
+        },
+        "tests": {
+          "paths": [
+            "src/test/java/io/github/sriped/shortlink/AliasCollisionTest.java",
+            "src/test/java/io/github/sriped/shortlink/LinkExpiryTest.java",
+            "src/test/java/io/github/sriped/shortlink/ShortLinkRepositoryTest.java"
+          ]
+        }
+      }
+    }
+  }
+}

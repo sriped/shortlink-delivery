@@ -94,3 +94,7 @@ When analysis returns `clarification`, inspect the open questions. For example, 
 ## Change a requirement before release
 
 Run `uv run python -m delivery.runner revise RUN_ID "Complete replacement requirement"` and use the returned **new run ID** for fresh analysis. The original run becomes `superseded`. Its status retains the previous design, candidate and evidence for inspection. The new run retains the original Git base and links back to its predecessor. It must pass analysis, approval, parallel execution and verification again. Tokens from either earlier gate cannot authorize the revised work.
+
+## Replay a changing expiration policy
+
+Run `uv run python -m delivery.ambiguous` to reproduce the [two recorded candidates](evidence/ambiguous.json). The first simulated clarification chooses 404 for expired links. The fixture adjusts both the implementation and its deadline test to exercise that policy. A revised requirement switches to 410, invalidates the earlier release token and repeats both workers and all checks. Each candidate runs real Maven and HTTP tests against the same analytics baseline. The final run pauses for a release decision.

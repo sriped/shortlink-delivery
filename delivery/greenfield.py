@@ -27,6 +27,14 @@ DESIGN = {
 def replay(base, target, requirement, design):
     root = Path(runner.git("rev-parse", "--show-toplevel"))
     database = root / ".runs/workflow.db"
+    with base_checkout(base) as (initial, _), chdir(initial):
+        run_id = runner.start(database, requirement)
+    report = complete(database, run_id, target, design)
+    print(json.dumps(report, indent=2))
+
+
+def complete(database, run_id, target, design, transform=None):
+    base = runner.status(database, run_id)["base_commit"]
     fixture = runner.git("rev-parse", target + "^{commit}")
     paths = runner.git("diff", "--name-only", base, fixture, "--", "src").splitlines()
 
@@ -36,11 +44,11 @@ def replay(base, target, requirement, design):
         for path in paths:
             if path.startswith(prefix):
                 content = subprocess.check_output(["git", "show", f"{fixture}:{path}"], encoding="utf-8")
+                if transform:
+                    content = transform(path, content)
                 files.append({"path": path, "content": content})
         return {"files": files}
 
-    with base_checkout(base) as (initial, _), chdir(initial):
-        run_id = runner.start(database, requirement)
     print(f"Offline fixture run {run_id}", file=sys.stderr)
     with patch("delivery.analysis.ask_codex", return_value=design):
         runner.analyze_run(database, run_id)
@@ -51,17 +59,17 @@ def replay(base, target, requirement, design):
             raise RuntimeError("Worker failed. Check the run status.")
     runner.integrate(database, run_id)
     candidate = runner.status(database, run_id)["candidate"]
-    if runner.git("diff", "--name-only", fixture, candidate["sha"], "--", "src"):
+    if not transform and runner.git("diff", "--name-only", fixture, candidate["sha"], "--", "src"):
         raise RuntimeError("Integrated sources differ from the historical source")
     if not runner.verify_candidate(database, run_id):
         raise RuntimeError("Candidate failed verification")
     result = runner.status(database, run_id)
-    print(json.dumps({
+    return {
         "mode": "historical fixture with simulated Codex responses",
         "source_revision": fixture,
-        "source_matches_fixture": True,
+        "source_matches_fixture": transform is None,
         "run": result,
-    }, indent=2))
+    }
 
 
 if __name__ == "__main__":
