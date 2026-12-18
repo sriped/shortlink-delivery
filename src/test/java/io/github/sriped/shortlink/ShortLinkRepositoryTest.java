@@ -30,7 +30,7 @@ class ShortLinkRepositoryTest {
              var query = session.createStatement();
              var result = query.executeQuery("PRAGMA user_version")) {
             assertThat(result.next()).isTrue();
-            assertThat(result.getInt(1)).isEqualTo(2);
+            assertThat(result.getInt(1)).isEqualTo(3);
         }
     }
 
@@ -90,14 +90,14 @@ class ShortLinkRepositoryTest {
         String destination = "https://example.org/shared";
         records.insertIfAbsent("active", destination);
         records.insertIfAbsent("idle", destination);
-        assertThat(records.recordRedirect("missing")).isEmpty();
+        assertThat(records.recordRedirect("missing", 0)).isEmpty();
         assertThat(records.findTarget("active")).contains(destination);
 
         int requests = 32;
         try (var pool = Executors.newFixedThreadPool(8)) {
             var redirects = new ArrayList<Future<String>>();
             for (int index = 0; index < requests; index++) {
-                redirects.add(pool.submit(() -> records.recordRedirect("active").orElseThrow()));
+                redirects.add(pool.submit(() -> records.recordRedirect("active", 0).orElseThrow()));
             }
             for (var redirect : redirects) {
                 assertThat(redirect.get()).isEqualTo(destination);

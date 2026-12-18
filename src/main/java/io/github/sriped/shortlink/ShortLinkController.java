@@ -3,6 +3,8 @@ package io.github.sriped.shortlink;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
 
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpMethod;
@@ -23,13 +25,15 @@ class ShortLinkController {
 
     private final ShortLinkRepository records;
     private final AliasGenerator aliases;
+    private final Clock requestClock;
 
-    ShortLinkController(ShortLinkRepository records, AliasGenerator aliases) {
+    ShortLinkController(ShortLinkRepository records, AliasGenerator aliases, Clock requestClock) {
         this.records = records;
         this.aliases = aliases;
+        this.requestClock = requestClock;
     }
 
-    record Submission(String url) {}
+    record Submission(String url, Instant expiresAt) {}
     record Receipt(String code, String path) {}
     record Statistics(long clicks) {}
 
@@ -55,10 +59,13 @@ class ShortLinkController {
 
     @GetMapping("/{code}")
     ResponseEntity<Void> redirect(@PathVariable String code) throws SQLException {
-        String target = records.recordRedirect(code)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var target = records.recordRedirect(code, requestClock.millis());
+        if (target.isEmpty()) {
+            HttpStatus reason = records.findTarget(code).isPresent() ? HttpStatus.GONE : HttpStatus.NOT_FOUND;
+            throw new ResponseStatusException(reason);
+        }
         return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create(target))
+                .location(URI.create(target.get()))
                 .cacheControl(CacheControl.noStore())
                 .build();
     }
@@ -76,9 +83,21 @@ class ShortLinkController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected an absolute HTTP or HTTPS URL with a host");
         }
 
+        Long deadlineMillis = null;
+        if (submission.expiresAt() != null) {
+            try {
+                deadlineMillis = submission.expiresAt().toEpochMilli();
+            } catch (ArithmeticException invalidInstant) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Deadline outside supported range");
+            }
+            if (deadlineMillis <= requestClock.millis()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Deadline must be in the future");
+            }
+        }
+
         for (int draw = 0; draw < ALLOCATION_LIMIT; draw++) {
             String alias = aliases.generate();
-            if (records.insertIfAbsent(alias, submission.url())) {
+            if (records.insertIfAbsent(alias, submission.url(), deadlineMillis)) {
                 String path = "/" + alias;
                 return ResponseEntity.created(URI.create(path)).body(new Receipt(alias, path));
             }

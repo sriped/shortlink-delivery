@@ -47,3 +47,7 @@ HTTP/1.1 404 Not Found
 ```
 
 The [redirect analytics design](redirect-analytics.md) describes the statistics endpoint and which requests count.
+
+## Expiration
+
+An optional `expiresAt` instant such as `2030-01-01T00:00:00Z` sets a future deadline at millisecond precision. An elapsed or malformed deadline returns 400. Existing links and links created without a deadline remain valid indefinitely. At or after the deadline the short path returns 410 Gone. The statistics endpoint retains the prior count.

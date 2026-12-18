@@ -19,7 +19,8 @@ class ShortLinkRepository {
     // Append one SQL statement per version. SQLite user_version counts applied scripts.
     private static final List<String> SCHEMA_STEPS = List.of(
             "db/001-create-short-links.sql",
-            "db/002-redirect-count.sql");
+            "db/002-redirect-count.sql",
+            "db/003-expiration.sql");
     private final SQLiteDataSource database;
 
     ShortLinkRepository(@Value("${shortlink.database}") String databaseFile) throws SQLException, IOException {
@@ -59,25 +60,41 @@ class ShortLinkRepository {
     }
 
     boolean insertIfAbsent(String alias, String targetUrl) throws SQLException {
-        String insert = "INSERT INTO short_links (alias, target_url) VALUES (?, ?) ON CONFLICT(alias) DO NOTHING";
+        return insertIfAbsent(alias, targetUrl, null);
+    }
+
+    boolean insertIfAbsent(String alias, String targetUrl, Long deadlineMillis) throws SQLException {
+        String insert = """
+                INSERT INTO short_links (alias, target_url, expires_ms)
+                VALUES (?, ?, ?) ON CONFLICT(alias) DO NOTHING
+                """;
         try (var session = database.getConnection(); var command = session.prepareStatement(insert)) {
             command.setString(1, alias);
             command.setString(2, targetUrl);
+            command.setObject(3, deadlineMillis);
             return command.executeUpdate() == 1;
         }
     }
 
     Optional<String> findTarget(String alias) throws SQLException {
-        return targetForAlias("SELECT target_url FROM short_links WHERE alias = ?", alias);
-    }
-
-    Optional<String> recordRedirect(String alias) throws SQLException {
-        return targetForAlias("UPDATE short_links SET clicks = clicks + 1 WHERE alias = ? RETURNING target_url", alias);
-    }
-
-    private Optional<String> targetForAlias(String sql, String alias) throws SQLException {
+        String sql = "SELECT target_url FROM short_links WHERE alias = ?";
         try (var session = database.getConnection(); var command = session.prepareStatement(sql)) {
             command.setString(1, alias);
+            try (var result = command.executeQuery()) {
+                return result.next() ? Optional.of(result.getString(1)) : Optional.empty();
+            }
+        }
+    }
+
+    Optional<String> recordRedirect(String alias, long requestedAt) throws SQLException {
+        String sql = """
+                UPDATE short_links SET clicks = clicks + 1
+                WHERE alias = ? AND (expires_ms IS NULL OR expires_ms > ?)
+                RETURNING target_url
+                """;
+        try (var session = database.getConnection(); var command = session.prepareStatement(sql)) {
+            command.setString(1, alias);
+            command.setLong(2, requestedAt);
             try (var result = command.executeQuery()) {
                 return result.next() ? Optional.of(result.getString(1)) : Optional.empty();
             }

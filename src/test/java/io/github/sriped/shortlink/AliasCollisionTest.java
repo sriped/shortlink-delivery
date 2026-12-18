@@ -26,7 +26,7 @@ class AliasCollisionTest {
     void reserveOriginalCode(@TempDir Path folder) throws Exception {
         records = new ShortLinkRepository(folder.resolve("links.db").toString());
         records.insertIfAbsent("taken001", "https://example.org/original");
-        http = MockMvcBuilders.standaloneSetup(new ShortLinkController(records, aliases)).build();
+        http = MockMvcBuilders.standaloneSetup(new ShortLinkController(records, aliases, java.time.Clock.systemUTC())).build();
     }
 
     @Test
