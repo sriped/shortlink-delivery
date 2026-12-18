@@ -67,8 +67,15 @@ class ShortLinkRepository {
     }
 
     Optional<String> findTarget(String alias) throws SQLException {
-        String lookup = "SELECT target_url FROM short_links WHERE alias = ?";
-        try (var session = database.getConnection(); var command = session.prepareStatement(lookup)) {
+        return targetForAlias("SELECT target_url FROM short_links WHERE alias = ?", alias);
+    }
+
+    Optional<String> recordRedirect(String alias) throws SQLException {
+        return targetForAlias("UPDATE short_links SET clicks = clicks + 1 WHERE alias = ? RETURNING target_url", alias);
+    }
+
+    private Optional<String> targetForAlias(String sql, String alias) throws SQLException {
+        try (var session = database.getConnection(); var command = session.prepareStatement(sql)) {
             command.setString(1, alias);
             try (var result = command.executeQuery()) {
                 return result.next() ? Optional.of(result.getString(1)) : Optional.empty();

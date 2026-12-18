@@ -5,12 +5,15 @@ import java.net.URISyntaxException;
 import java.sql.SQLException;
 
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -43,9 +46,15 @@ class ShortLinkController {
         }
     }
 
+    // Spring otherwise routes HEAD through the counting GET handler.
+    @RequestMapping(path = "/{code}", method = RequestMethod.HEAD)
+    ResponseEntity<Void> rejectHead() {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).allow(HttpMethod.GET).build();
+    }
+
     @GetMapping("/{code}")
     ResponseEntity<Void> redirect(@PathVariable String code) throws SQLException {
-        String target = records.findTarget(code)
+        String target = records.recordRedirect(code)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(URI.create(target))

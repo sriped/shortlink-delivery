@@ -46,4 +46,16 @@ class ShortLinkRedirectTest {
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.headers().firstValue("Location")).isEmpty();
     }
+
+    @Test
+    void headDoesNotEnterTheRedirectHandler() throws Exception {
+        URI path = http.postForLocation("/links", Map.of("url", "https://example.org"));
+        var address = URI.create("http://127.0.0.1:" + port + path.getRawPath());
+        var request = HttpRequest.newBuilder(address).method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.discarding());
+            assertThat(response.statusCode()).isEqualTo(405);
+            assertThat(response.headers().firstValue("Allow")).contains("GET");
+        }
+    }
 }

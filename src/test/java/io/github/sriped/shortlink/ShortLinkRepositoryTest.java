@@ -4,6 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -81,6 +84,40 @@ class ShortLinkRepositoryTest {
              var row = query.executeQuery("SELECT clicks FROM short_links WHERE alias = 'old'")) {
             assertThat(row.next()).isTrue();
             assertThat(row.getLong(1)).isEqualTo(7L);
+        }
+    }
+
+    @Test
+    void concurrentRedirectsCountExactlyOncePerAlias(@TempDir Path folder) throws Exception {
+        String file = folder.resolve("counter.db").toString();
+        var records = new ShortLinkRepository(file);
+        String destination = "https://example.org/shared";
+        records.insertIfAbsent("active", destination);
+        records.insertIfAbsent("idle", destination);
+        assertThat(records.recordRedirect("missing")).isEmpty();
+        assertThat(records.findTarget("active")).contains(destination);
+
+        int requests = 32;
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            var redirects = new ArrayList<Future<String>>();
+            for (int index = 0; index < requests; index++) {
+                redirects.add(pool.submit(() -> records.recordRedirect("active").orElseThrow()));
+            }
+            for (var redirect : redirects) {
+                assertThat(redirect.get()).isEqualTo(destination);
+            }
+        }
+
+        try (var session = DriverManager.getConnection("jdbc:sqlite:" + file);
+             var query = session.createStatement();
+             var rows = query.executeQuery("SELECT alias, clicks FROM short_links ORDER BY alias")) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString("alias")).isEqualTo("active");
+            assertThat(rows.getLong("clicks")).isEqualTo(requests);
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getString("alias")).isEqualTo("idle");
+            assertThat(rows.getLong("clicks")).isZero();
+            assertThat(rows.next()).isFalse();
         }
     }
 }
