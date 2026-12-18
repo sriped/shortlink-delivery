@@ -60,3 +60,11 @@ Successful runs stop at `ready_for_integration`. A failed worker blocks integrat
 Run `uv run python -m delivery.runner integrate RUN_ID` when both workers finish. The runner rechecks each proposal against the approved design and its file scope, stages the files in a disposable worktree, and saves a local candidate under `refs/delivery/candidates/RUN_ID`. The JSON result includes the candidate SHA, changed paths, and diff summary.
 
 Use `git show refs/delivery/candidates/RUN_ID` to review the changes. The candidate starts at the original base commit and leaves the current branch and index intact. Repeating integration returns the same candidate.
+
+## Verify and review a release
+
+Inspect the local candidate before running its code. Use `uv run python -m delivery.runner verify RUN_ID` in a trusted build environment with Java 21. The command checks out the candidate SHA in a temporary worktree, runs Maven clean verify, counts executed tests, and runs the packaged HTTP restart smoke test. Builds run with the local user's permissions. Build logs go to stderr.
+
+Use `status RUN_ID` to inspect the SHA, file summary, verification time and results. A failed check sets `verification_failed` and blocks approval. You can retry verification after correcting an environment failure. Passing both checks opens `release_review` with a token specific to the candidate, approved design and recorded evidence.
+
+After inspecting the diff and results, run `uv run python -m delivery.runner approve RUN_ID RELEASE_TOKEN --reviewer "Your name"` or substitute `reject`. This records the final decision locally. Merging and deployment are separate actions.

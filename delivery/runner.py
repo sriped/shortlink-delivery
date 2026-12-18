@@ -42,6 +42,11 @@ def design_token(run):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+REVIEW_PHASES = {"release_review", "accepted", "release_rejected"}
+CHECKED_PHASES = REVIEW_PHASES | {"verification_failed"}
+CANDIDATE_PHASES = CHECKED_PHASES | {"candidate_ready"}
+
+
 def read_run(db, run_id):
     db.row_factory = sqlite3.Row
     record = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
@@ -62,10 +67,25 @@ def read_run(db, run_id):
         if review is None or review["design_token"] != design_token(saved):
             raise RuntimeError("Review does not match the saved design")
         saved["review"] = dict(review)
-        if saved["phase"] == "candidate_ready":
+        if saved["phase"] in CANDIDATE_PHASES:
             row = db.execute("SELECT details FROM candidates WHERE run_id = ?", (run_id,)).fetchone()
             saved["candidate"] = json.loads(row["details"])
-        if saved["phase"] in ("ready_for_integration", "execution_failed", "candidate_ready"):
+        if saved["phase"] in CHECKED_PHASES:
+            row = db.execute("SELECT evidence FROM verifications WHERE run_id = ?", (run_id,)).fetchone()
+            saved["verification"] = json.loads(row["evidence"])
+            checks = saved["verification"]
+            if checks["sha"] != saved["candidate"]["sha"]:
+                raise RuntimeError("Verification belongs to a different candidate")
+            if saved["phase"] in REVIEW_PHASES and (checks["build"] != "passed" or checks["smoke"] != "passed"):
+                raise RuntimeError("Incomplete release checks")
+            if saved["phase"] == "release_review":
+                saved["release_token"] = release_token(saved)
+            elif saved["phase"] in ("accepted", "release_rejected"):
+                review = db.execute("SELECT * FROM release_reviews WHERE run_id = ?", (run_id,)).fetchone()
+                if review is None or review["release_token"] != release_token(saved):
+                    raise RuntimeError("Release decision does not match the verified candidate")
+                saved["release_review"] = dict(review)
+        if saved["phase"] in CANDIDATE_PHASES or saved["phase"] in ("ready_for_integration", "execution_failed"):
             saved["workers"] = {}
             for worker in db.execute("SELECT * FROM worker_results WHERE run_id = ?", (run_id,)):
                 result = json.loads(worker["result"])
@@ -92,6 +112,11 @@ def review_design(database, run_id, token, reviewer, decision):
         # Serialize competing reviews before checking the current revision.
         db.execute("BEGIN IMMEDIATE")
         run = read_run(db, run_id)
+        if run["phase"] == "release_review":
+            review_release(db, run, token, reviewer, decision)
+            return
+        if run["phase"] in CHECKED_PHASES:
+            raise ValueError("Run is not awaiting release review")
         if run["phase"] != "design_review" or run["analysis"]["open_questions"]:
             raise ValueError("Run is not awaiting design review")
         if token != run["design_token"]:
@@ -189,6 +214,62 @@ def integrate(database, run_id):
         git("update-ref", "refs/delivery/candidates/" + run_id, candidate["sha"])
 
 
+def release_token(run):
+    payload = [run["review"]["design_token"], run["candidate"]["sha"], run["verification"]]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def verify_candidate(database, run_id):
+    from delivery.verification import run_checks
+
+    run = status(database, run_id)
+    if run["phase"] not in ("candidate_ready", "verification_failed"):
+        raise ValueError("Verification requires an integrated candidate")
+    sha = run["candidate"]["sha"]
+    if git("rev-parse", "refs/delivery/candidates/" + run_id) != sha:
+        raise ValueError("Candidate reference changed")
+    checks = run_checks(sha)
+    passed = checks["build"] == checks["smoke"] == "passed"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if read_run(db, run_id) != run:
+            raise ValueError("Candidate or workflow changed during verification")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS verifications (
+                run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
+                evidence TEXT NOT NULL
+            )
+        """)
+        checks["checked_at"] = datetime.now(timezone.utc).isoformat()
+        db.execute("INSERT OR REPLACE INTO verifications VALUES (?, ?)", (run_id, json.dumps(checks)))
+        phase = "release_review" if passed else "verification_failed"
+        db.execute("UPDATE runs SET phase = ? WHERE run_id = ?", (phase, run_id))
+    return passed
+
+
+def review_release(db, run, token, reviewer, decision):
+    if token != run["release_token"]:
+        raise ValueError("Release token mismatch. Inspect the verified candidate with status.")
+    run_id = run["run_id"]
+    sha = run["candidate"]["sha"]
+    if git("rev-parse", "refs/delivery/candidates/" + run_id) != sha:
+        raise ValueError("Candidate reference changed")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS release_reviews (
+            run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
+            candidate_sha TEXT NOT NULL,
+            release_token TEXT NOT NULL,
+            reviewer TEXT NOT NULL,
+            decision TEXT NOT NULL,
+            reviewed_at TEXT NOT NULL
+        )
+    """)
+    db.execute("INSERT INTO release_reviews VALUES (?, ?, ?, ?, ?, ?)",
+               (run_id, sha, token, reviewer.strip(), decision, datetime.now(timezone.utc).isoformat()))
+    phase = "accepted" if decision == "approve" else "release_rejected"
+    db.execute("UPDATE runs SET phase = ? WHERE run_id = ?", (phase, run_id))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -196,11 +277,12 @@ def main():
     commands.add_parser("analyze", help="Analyze the saved revision with Codex").add_argument("run_id")
     commands.add_parser("execute", help="Generate approved source and test proposals").add_argument("run_id")
     commands.add_parser("integrate", help="Combine worker proposals in a local Git candidate").add_argument("run_id")
+    commands.add_parser("verify", help="Build and smoke-test the candidate").add_argument("run_id")
     commands.add_parser("status", help="Read a saved run").add_argument("run_id")
     for action in ("approve", "reject"):
-        review = commands.add_parser(action, help=f"{action.capitalize()} the proposed design")
+        review = commands.add_parser(action, help=f"{action.capitalize()} the current design or release")
         review.add_argument("run_id")
-        review.add_argument("design_token")
+        review.add_argument("token")
         review.add_argument("--reviewer", required=True)
     args = parser.parse_args()
     try:
@@ -214,13 +296,16 @@ def main():
             run_id = args.run_id
             if args.command == "analyze":
                 analyze_run(database, run_id)
+            elif args.command == "verify":
+                if not verify_candidate(database, run_id):
+                    parser.error("Candidate verification failed. Inspect status for details.")
             elif args.command == "integrate":
                 integrate(database, run_id)
             elif args.command == "execute":
                 if not execute_run(database, run_id):
                     parser.error("Worker failed. Inspect status for the run.")
             elif args.command in ("approve", "reject"):
-                review_design(database, run_id, args.design_token, args.reviewer, args.command)
+                review_design(database, run_id, args.token, args.reviewer, args.command)
         print(json.dumps(status(database, run_id), indent=2))
     except subprocess.CalledProcessError:
         parser.error("Git command failed. Check the working directory and saved revision.")

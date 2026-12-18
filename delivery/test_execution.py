@@ -122,3 +122,53 @@ class ExecutionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different design"):
             runner.integrate(self.db, self.run_id)
         self.assertEqual(runner.status(self.db, self.run_id)["phase"], "ready_for_integration")
+
+    def test_release_requires_successful_checks_and_the_release_token(self):
+        self.prepare_proposals()
+        runner.integrate(self.db, self.run_id)
+        saved = runner.status(self.db, self.run_id)
+        sha = saved["candidate"]["sha"]
+        design = saved["review"]["design_token"]
+        with self.assertRaises(ValueError):
+            runner.review_design(self.db, self.run_id, design, "Test reviewer", "approve")
+        for build, smoke in [("failed", "pending"), ("passed", "failed")]:
+            evidence = {"sha": sha, "build": build, "smoke": smoke}
+            with patch("delivery.verification.run_checks", return_value=evidence):
+                self.assertFalse(runner.verify_candidate(self.db, self.run_id))
+            failure = runner.status(self.db, self.run_id)
+            self.assertEqual(failure["phase"], "verification_failed")
+            self.assertNotIn("release_token", failure)
+
+        evidence = {"sha": sha, "build": "passed", "smoke": "passed", "tests_run": 3}
+        with patch("delivery.verification.run_checks", return_value=evidence) as checks:
+            self.assertTrue(runner.verify_candidate(self.db, self.run_id))
+            checks.assert_called_once_with(sha)
+        reviewed = runner.status(self.db, self.run_id)
+        self.assertEqual(reviewed["phase"], "release_review")
+        with self.assertRaisesRegex(ValueError, "Release token mismatch"):
+            runner.review_design(self.db, self.run_id, design, "Test reviewer", "approve")
+        runner.review_design(self.db, self.run_id, reviewed["release_token"], "Test reviewer", "approve")
+        accepted = runner.status(self.db, self.run_id)
+        self.assertEqual(accepted["phase"], "accepted")
+        self.assertEqual(accepted["release_review"]["candidate_sha"], sha)
+        self.assertEqual(accepted["review"]["design_token"], design)
+
+    def test_release_rejection_is_final(self):
+        self.prepare_proposals()
+        runner.integrate(self.db, self.run_id)
+        sha = runner.status(self.db, self.run_id)["candidate"]["sha"]
+        evidence = {"sha": sha, "build": "passed", "smoke": "passed", "tests_run": 1}
+        with patch("delivery.verification.run_checks", return_value=evidence):
+            runner.verify_candidate(self.db, self.run_id)
+        token = runner.status(self.db, self.run_id)["release_token"]
+        runner.review_design(self.db, self.run_id, token, "Test reviewer", "reject")
+        self.assertEqual(runner.status(self.db, self.run_id)["phase"], "release_rejected")
+        with self.assertRaises(ValueError):
+            runner.review_design(self.db, self.run_id, token, "Test reviewer", "approve")
+
+    def test_moved_candidate_reference_blocks_verification(self):
+        self.prepare_proposals()
+        runner.integrate(self.db, self.run_id)
+        runner.git("update-ref", "refs/delivery/candidates/" + self.run_id, "HEAD")
+        with self.assertRaisesRegex(ValueError, "reference changed"):
+            runner.verify_candidate(self.db, self.run_id)

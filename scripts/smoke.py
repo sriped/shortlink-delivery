@@ -1,4 +1,5 @@
 """Exercise the packaged shortener across two JVMs using one temporary database."""
+import argparse
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 import json
@@ -54,7 +55,9 @@ def check_redirect(port, path, target):
 
 
 def main():
-    build = Path(__file__).resolve().parents[1] / "target"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "target")
+    build = parser.parse_args().build.resolve()
     jars = list(build.glob("shortlink-delivery-*.jar"))
     if len(jars) != 1:
         raise SystemExit("Expected one packaged service. Run the Maven wrapper with clean verify.")
